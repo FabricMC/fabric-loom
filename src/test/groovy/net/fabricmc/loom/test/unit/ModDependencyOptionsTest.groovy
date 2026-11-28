@@ -37,6 +37,7 @@ class ModDependencyOptionsTest extends Specification {
 		def modDependencyOptions = CacheKey.create(project, ModDependencyOptions) {
 			it.getMappings().set("testMappings")
 			it.getInlineRefmap().set(false)
+			it.getMinecraftJarNames().set(["testMinecraft.jar"])
 		}
 
 		when:
@@ -44,7 +45,7 @@ class ModDependencyOptionsTest extends Specification {
 		def cacheKey = modDependencyOptions.getCacheKey()
 
 		then:
-		json == '{"__inlineRefmap__":false,"__mappings__":"testMappings"}'
-		cacheKey == "1b04231e"
+		json == '{"__inlineRefmap__":false,"__mappings__":"testMappings","__minecraftJarNames__":["testMinecraft.jar"]}'
+		cacheKey == "27acf409"
 	}
 }

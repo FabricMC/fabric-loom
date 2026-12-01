@@ -24,6 +24,7 @@
 
 package net.fabricmc.loom.configuration.mods.dependency;
 
+import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
 
 import net.fabricmc.loom.util.CacheKey;
@@ -35,4 +36,9 @@ public abstract class ModDependencyOptions extends CacheKey {
 	public abstract Property<String> getMappings();
 
 	public abstract Property<Boolean> getInlineRefmap();
+
+	/**
+	 * The names of the Minecraft jars on the remap classpath, these differ between the jar configurations.
+	 */
+	public abstract ListProperty<String> getMinecraftJarNames();
 }

@@ -192,6 +192,7 @@ public abstract class NestableJarGenerationTask extends AbstractLoomTask {
 
 		JsonObject custom = new JsonObject();
 		custom.addProperty("fabric-loom:generated", true);
+		custom.add("fabric-loom:maven-coordinates", metadata.toJson());
 		jsonObject.add("custom", custom);
 
 		return LoomGradlePlugin.GSON.toJson(jsonObject);
@@ -257,6 +258,15 @@ public abstract class NestableJarGenerationTask extends AbstractLoomTask {
 		@Override
 		public String toString() {
 			return group + ":" + name + ":" + version + classifier();
+		}
+
+		private JsonObject toJson() {
+			JsonObject jsonObject = new JsonObject();
+			jsonObject.addProperty("group", group);
+			jsonObject.addProperty("name", name);
+			jsonObject.addProperty("version", version);
+			jsonObject.addProperty("classifier", classifier);
+			return jsonObject;
 		}
 	}
 }

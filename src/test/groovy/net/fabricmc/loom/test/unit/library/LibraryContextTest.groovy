@@ -143,9 +143,12 @@ class LibraryContextTest extends Specification {
 		"3.0.5" || false
 		"3.1.5" || false
 		"3.3.1" || false
+		"3.3.1-mojang" || false
 		"3.3.2" || true
+		"3.3.2-mojang" || true
 		"3.3.3" || true
 		"3.4.0" || true
+		"3.4.3-mojang" || true
 		"4.0.0" || true
 	}
 }

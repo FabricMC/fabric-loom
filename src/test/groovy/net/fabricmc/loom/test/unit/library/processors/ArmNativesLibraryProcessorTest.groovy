@@ -24,9 +24,16 @@
 
 package net.fabricmc.loom.test.unit.library.processors
 
+import org.gradle.api.JavaVersion
+
+import net.fabricmc.loom.configuration.providers.minecraft.MinecraftVersionMeta
 import net.fabricmc.loom.configuration.providers.minecraft.library.Library
+import net.fabricmc.loom.configuration.providers.minecraft.library.LibraryContext
 import net.fabricmc.loom.configuration.providers.minecraft.library.LibraryProcessor
+import net.fabricmc.loom.configuration.providers.minecraft.library.LibraryProcessorManager
 import net.fabricmc.loom.configuration.providers.minecraft.library.processors.ArmNativesLibraryProcessor
+import net.fabricmc.loom.test.util.GradleTestUtil
+import net.fabricmc.loom.test.util.MinecraftTestUtils
 import net.fabricmc.loom.test.util.PlatformTestUtils
 
 class ArmNativesLibraryProcessorTest extends LibraryProcessorTest {
@@ -142,5 +149,39 @@ class ArmNativesLibraryProcessorTest extends LibraryProcessorTest {
 		}
 		processedNatives.count { it.classifier() == "natives-linux-arm64" } > 0
 		processedNatives.count { it.classifier() == "natives-linux" } > 0
+	}
+
+	def "Use upstream LWJGL when adding Linux ARM64 natives for #minecraftVersion"() {
+		given:
+		def metadata = MinecraftTestUtils.GSON.fromJson("""
+			{
+			  "libraries": [{"name": "org.lwjgl:lwjgl:${coreVersion}"}]
+			}
+			""", MinecraftVersionMeta.class)
+		def context = new LibraryContext(metadata, JavaVersion.VERSION_25)
+		def manager = new LibraryProcessorManager(platform, GradleTestUtil.mockRepositoryHandler())
+		def patchedLibraries = [
+			Library.fromMaven("org.lwjgl:lwjgl:${coreVersion}", Library.Target.COMPILE),
+			Library.fromMaven("org.lwjgl:lwjgl-freetype:${freetypeVersion}", Library.Target.COMPILE),
+			Library.fromMaven("org.lwjgl:lwjgl-freetype:${freetypeVersion}:natives-linux", Library.Target.NATIVES)
+		]
+
+		when:
+		def libraries = manager.processLibraries(patchedLibraries, context)
+
+		then:
+		libraries.findAll { it.target() == Library.Target.COMPILE } == [
+			Library.fromMaven("org.lwjgl:lwjgl:${expectedCore}", Library.Target.COMPILE),
+			Library.fromMaven("org.lwjgl:lwjgl-freetype:${expectedFreetype}", Library.Target.COMPILE)
+		]
+		def natives = libraries.findAll { it.target() == Library.Target.NATIVES }
+		natives*.classifier() == nativeClassifiers
+		natives.every { it.is("org.lwjgl:lwjgl-freetype") && it.version() == expectedFreetype }
+
+		where:
+		minecraftVersion | platform | coreVersion | freetypeVersion || expectedCore | expectedFreetype | nativeClassifiers
+		"26.2" | PlatformTestUtils.LINUX_ARM64 | "3.4.1" | "3.4.1-mojang-2.15.0.3" || "3.4.1" | "3.4.1" | ["natives-linux-arm64", "natives-linux"]
+		"26.4-pre-3" | PlatformTestUtils.LINUX_ARM64 | "3.4.3-mojang" | "3.4.3-mojang-2.15.0" || "3.4.3" | "3.4.3" | ["natives-linux-arm64", "natives-linux"]
+		"26.4-pre-3" | PlatformTestUtils.LINUX_X64 | "3.4.3-mojang" | "3.4.3-mojang-2.15.0" || "3.4.3-mojang" | "3.4.3-mojang-2.15.0" | ["natives-linux"]
 	}
 }

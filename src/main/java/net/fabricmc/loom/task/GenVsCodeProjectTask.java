@@ -50,6 +50,7 @@ import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.OutputFile;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.work.DisableCachingByDefault;
+import org.jspecify.annotations.Nullable;
 
 import net.fabricmc.loom.LoomGradlePlugin;
 import net.fabricmc.loom.api.RunConfiguration;
@@ -163,7 +164,7 @@ public abstract class GenVsCodeProjectTask extends AbstractLoomTask {
 			String vmArgs,
 			String args,
 			Map<String, Object> env,
-			String projectName,
+			@Nullable String projectName,
 			String runDir) implements Serializable {
 		public static VsCodeConfiguration fromRunConfig(Project project, RunConfiguration config) {
 			String cwd = RunConfigUtils.formatRunDir(config, project, File::getAbsolutePath, "${workspaceFolder}/%s"::formatted);
@@ -179,9 +180,16 @@ public abstract class GenVsCodeProjectTask extends AbstractLoomTask {
 					Arguments.join(config.getJvmArguments().get()),
 					Arguments.join(config.getProgramArguments().get()),
 					new HashMap<>(config.getEnvironmentVars().get()),
-					project.getName(),
+					getProjectName(project),
 					cwd
 			);
+		}
+
+		// The Java debugger extension derives its own unique project name when the Gradle project name
+		// differs from its directory, so a mismatching name would be rejected. Omitting it lets the extension resolve the project from the main class.
+		@Nullable
+		private static String getProjectName(Project project) {
+			return project.getName().equals(project.getProjectDir().getName()) ? project.getName() : null;
 		}
 	}
 }

@@ -149,6 +149,7 @@ public class Constants {
 		public static final String DISABLE_OBFUSCATION = "fabric.loom.disableObfuscation";
 		public static final String DISABLE_REMAPPED_VARIANTS = "fabric.loom.disableRemappedVariants";
 		public static final String DISABLE_PROJECT_DEPENDENT_MODS = "fabric.loom.disableProjectDependentMods";
+		public static final String DISABLE_LIBRARY_PROCESSORS = "fabric.loom.disableLibraryProcessors";
 		public static final String LIBRARY_PROCESSORS = "fabric.loom.libraryProcessors";
 		@ApiStatus.Experimental
 		public static final String SANDBOX = "fabric.loom.experimental.sandbox";

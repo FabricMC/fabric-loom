@@ -65,9 +65,9 @@ public final class LibraryContext {
 				return false;
 			}
 
-			final String version = split[2];
+			final String numericVersion = split[2].split("-", 2)[0];
 
-			final int[] versionSplit = Arrays.stream(version.split("\\."))
+			final int[] versionSplit = Arrays.stream(numericVersion.split("\\."))
 					.mapToInt(Integer::parseInt)
 					.toArray();
 

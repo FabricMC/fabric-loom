@@ -83,16 +83,31 @@ public class ArmNativesLibraryProcessor extends LibraryProcessor {
 		case WINDOWS -> "windows";
 		case LINUX -> "linux";
 		};
+		final String nativeClassifier = "natives-" + osName;
 
-		return library -> {
-			if (library.is(LWJGL_GROUP) && library.target() == Library.Target.NATIVES && (library.classifier() != null && library.classifier().equals("natives-" + osName))) {
+		return originalLibrary -> {
+			if (!originalLibrary.is(LWJGL_GROUP)) {
+				return true;
+			}
+
+			// Use matching upstream bindings and natives when adding Linux ARM64 support.
+			final int mojangSuffix = originalLibrary.version().indexOf("-mojang");
+			final boolean useUpstream = platform.getOperatingSystem().isLinux() && mojangSuffix >= 0;
+			final Library library = useUpstream ? originalLibrary.withVersion(originalLibrary.version().substring(0, mojangSuffix)) : originalLibrary;
+
+			if (library.target() == Library.Target.NATIVES && nativeClassifier.equals(library.classifier())) {
 				// Add the arm64 natives.
-				dependencyConsumer.accept(library.withClassifier(library.classifier() + "-arm64"));
+				dependencyConsumer.accept(library.withClassifier(nativeClassifier + "-arm64"));
 
 				if (!context.hasClasspathNatives()) {
 					// Remove the none arm64 natives when extracting.
 					return false;
 				}
+			}
+
+			if (useUpstream) {
+				dependencyConsumer.accept(library);
+				return false;
 			}
 
 			return true;

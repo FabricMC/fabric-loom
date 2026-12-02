@@ -68,13 +68,14 @@ class DecompileTest extends Specification implements GradleProjectTestTrait {
                 }
             '''
 		when:
-		def result = gradle.run(task: "genSourcesWithCustom")
+		def result = gradle.run(task: "genSourcesWithCustom", args: ["--use-cache", "--info"])
 
 		then:
 		result.task(":genSourcesWithCustom").outcome == SUCCESS
 		result.task(":preDecompile").outcome == SUCCESS
 		result.output.contains("Writing test file")
 		result.output.contains("Running custom decompiler")
+		result.output.contains("Not using decompile cache.")
 
 		where:
 		version << STANDARD_TEST_VERSIONS

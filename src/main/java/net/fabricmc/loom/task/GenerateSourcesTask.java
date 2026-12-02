@@ -134,6 +134,11 @@ public abstract class GenerateSourcesTask extends AbstractLoomTask {
 	public abstract Property<Boolean> getUseCache();
 
 	@Input
+	protected boolean isCacheEnabled() {
+		return decompilerOptions.getSupportsCaching().get() && getUseCache().get();
+	}
+
+	@Input
 	@Option(option = "reset-cache", description = "When set the cache will be reset")
 	@ApiStatus.Experimental
 	public abstract Property<Boolean> getResetCache();
@@ -257,7 +262,7 @@ public abstract class GenerateSourcesTask extends AbstractLoomTask {
 		}
 
 		try (ScopedServiceFactory serviceFactory = new ScopedServiceFactory()) {
-			if (!getUseCache().get()) {
+			if (!isCacheEnabled()) {
 				getLogger().info("Not using decompile cache.");
 
 				try (var timer = new Timer("Decompiled sources")) {

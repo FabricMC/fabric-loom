@@ -60,12 +60,19 @@ public abstract class DecompilerOptions implements Named {
 	 */
 	public abstract Property<Integer> getMaxThreads();
 
+	/**
+	 * Whether this decompiler supports Loom's decompile cache. Defaults to {@code true}.
+	 * Set to {@code false} to always decompile the full input jar without reading or writing cache entries.
+	 */
+	public abstract Property<Boolean> getSupportsCaching();
+
 	public DecompilerOptions() {
 		getDecompilerClassName().finalizeValueOnRead();
 		getClasspath().finalizeValueOnRead();
 		getOptions().finalizeValueOnRead();
 		getMemory().convention(4096L).finalizeValueOnRead();
 		getMaxThreads().convention(Runtime.getRuntime().availableProcessors()).finalizeValueOnRead();
+		getSupportsCaching().convention(true).finalizeValueOnRead();
 	}
 
 	public String getFormattedName() {

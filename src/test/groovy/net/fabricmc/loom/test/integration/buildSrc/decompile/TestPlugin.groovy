@@ -41,6 +41,7 @@ class TestPlugin implements Plugin<Project> {
 
 		extension.decompilerOptions.register("custom") {
 			decompilerClassName.set(CustomDecompiler.class.name)
+			supportsCaching.set(false)
 
 			// BuiltBy shouldn't be required, but for some reason it is? Any ideas?
 			classpath.from(preDecompileTask)

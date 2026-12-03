@@ -10,6 +10,7 @@ plugins {
 	alias(libs.plugins.kotlin)
 	alias(libs.plugins.spotless)
 	alias(libs.plugins.retry)
+	alias(libs.plugins.remote.sign)
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -367,6 +368,21 @@ publishing {
 					password ENV.MAVEN_PASSWORD
 				}
 			}
+		}
+	}
+}
+
+if (providers.environmentVariable('SIGNING_SERVER').present) {
+	remoteSign {
+		requestUrl = providers.environmentVariable('SIGNING_SERVER')
+		pgpAuthKey = providers.environmentVariable('SIGNING_PGP_KEY')
+	}
+
+	afterEvaluate {
+		remoteSign.sign(publishing.publications.pluginMaven)
+
+		if (!ENV.EXPERIMENTAL) {
+			remoteSign.sign(publishing.publications.snapshot)
 		}
 	}
 }

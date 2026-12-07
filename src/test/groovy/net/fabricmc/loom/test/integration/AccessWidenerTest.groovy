@@ -100,6 +100,30 @@ class AccessWidenerTest extends Specification implements GradleProjectTestTrait 
 		version << STANDARD_TEST_VERSIONS
 	}
 
+	def "changing the access widener deletes the previously processed minecraft jar"() {
+		setup:
+		def gradle = gradleProject(project: "accesswidener", version: DEFAULT_GRADLE)
+		def processedRoot = new File(gradle.projectDir, ".gradle/loom-cache/minecraftMaven/net/minecraft")
+		def processedArtifacts = {
+			processedRoot.listFiles({ File f ->
+				f.directory
+			} as FileFilter)*.name.toSet()
+		}
+
+		when:
+		gradle.run(task: "help")
+		def before = processedArtifacts()
+
+		new File(gradle.projectDir, "src/main/resources/modid.accesswidener").append("\n# changed\n")
+		gradle.run(task: "help")
+		def after = processedArtifacts()
+
+		then:
+		!before.isEmpty()
+		after.size() == before.size()
+		before.intersect(after).isEmpty()
+	}
+
 	def "check fails for an invalid access widener"() {
 		setup:
 		def gradle = gradleProject(project: "accesswidener", version: DEFAULT_GRADLE)

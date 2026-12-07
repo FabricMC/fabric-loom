@@ -62,6 +62,9 @@ public abstract class ProcessedNamedMinecraftProvider<M extends MinecraftProvide
 				.collect(Collectors.toMap(Function.identity(), this::getProcessedJar));
 		final List<MinecraftJar> minecraftJars = List.copyOf(minecraftJarOutputMap.values());
 
+		// Claim the output directories before processing so other projects cannot delete them while they are being written.
+		ProcessedMinecraftCacheCleaner.update(getProject(), minecraftJars.stream().map(jar -> jar.getPath().getParent()).toList());
+
 		parentMinecraftProvider.provide(context.withApplyDependencies(false));
 
 		boolean requiresProcessing = shouldRefreshOutputs(context) || parentMinecraftJars.stream()

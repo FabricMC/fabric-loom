@@ -147,6 +147,11 @@ public class ModConfigurationRemapper {
 		final ModDependencyOptions modDependencyOptions = ModDependencyOptions.create(project, ModDependencyOptions.class, options -> {
 			options.getMappings().set(mappingsSuffix);
 			options.getInlineRefmap().set(extension.getMixin().getInlineDependencyRefmaps());
+			options.getMinecraftJarNames().set(project.files(extension.getMinecraftJars(extension.getProductionNamespaceEnum().get()))
+					.getFiles()
+					.stream()
+					.map(File::getName)
+					.toList());
 		});
 
 		if (LOGGER.isInfoEnabled()) {

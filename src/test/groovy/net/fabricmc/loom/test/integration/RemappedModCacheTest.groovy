@@ -79,10 +79,16 @@ class RemappedModCacheTest extends Specification implements GradleProjectTestTra
 
 		// Sibling projects are configured alphabetically, so "dedicated" is the first to remap the mod.
 		def gradle = gradleProject(project: "minimalBase", version: version)
-		def projects = ["dedicated", "merged", "merged-again"]
+		def projects = [
+			"dedicated",
+			"merged",
+			"merged-again"
+		]
 
 		new File(gradle.projectDir, "testmod.jar").bytes = modJar.bytes
-		new File(gradle.projectDir, "settings.gradle").text = projects.collect { "include '$it'" }.join("\n")
+		new File(gradle.projectDir, "settings.gradle").text = projects.collect {
+			"include '$it'"
+		}.join("\n")
 		gradle.buildGradle.text = """
                 plugins {
                     id 'net.fabricmc.fabric-loom-remap' apply false
@@ -143,7 +149,11 @@ class RemappedModCacheTest extends Specification implements GradleProjectTestTra
 		def mixin = new ClassNode()
 		new ClassReader(ZipUtils.unpack(jar.toPath(), "example/MinecraftMixin.class")).accept(mixin, 0)
 
-		def inject = mixin.methods.find { it.name == "tick" }.visibleAnnotations.find { it.desc.endsWith("/Inject;") }
+		def inject = mixin.methods.find {
+			it.name == "tick"
+		}.visibleAnnotations.find {
+			it.desc.endsWith("/Inject;")
+		}
 		return inject.values[inject.values.indexOf("method") + 1]
 	}
 }

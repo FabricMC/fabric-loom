@@ -24,6 +24,7 @@
 
 package net.fabricmc.loom.decompilers.vineflower;
 
+import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.FileWriter;
@@ -64,8 +65,8 @@ public class ThreadSafeResultSaver implements IResultSaver {
 		File file = output.get();
 
 		try {
-			FileOutputStream fos = new FileOutputStream(file);
-			ZipOutputStream zos = manifest == null ? new ZipOutputStream(fos) : new JarOutputStream(fos, manifest);
+			var stream = new BufferedOutputStream(new FileOutputStream(file), 64 * 1024);
+			ZipOutputStream zos = manifest == null ? new ZipOutputStream(stream) : new JarOutputStream(stream, manifest);
 			outputStreams.put(key, zos);
 			saveExecutors.put(key, Executors.newSingleThreadExecutor());
 		} catch (IOException e) {

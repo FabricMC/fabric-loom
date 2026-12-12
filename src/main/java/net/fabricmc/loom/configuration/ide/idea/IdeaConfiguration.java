@@ -42,7 +42,10 @@ public abstract class IdeaConfiguration implements Runnable {
 
 	public void run() {
 		getProject().getTasks().register("ideaSyncTask", IdeaSyncTask.class, task -> {
-			if (LoomGradleExtension.get(getProject()).getRunConfigs().stream().anyMatch(config -> config.getGenerateRunConfig().get())) {
+			final LoomGradleExtension extension = LoomGradleExtension.get(getProject());
+			task.dependsOn(extension.getNamedMinecraftJars());
+
+			if (extension.getRunConfigs().stream().anyMatch(config -> config.getGenerateRunConfig().get())) {
 				task.dependsOn(LoomTasks.getIDELaunchConfigureTaskName(getProject()));
 			} else {
 				task.setEnabled(false);

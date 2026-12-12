@@ -41,6 +41,7 @@ import org.gradle.api.Project;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.logging.configuration.ConsoleOutput;
 import org.gradle.api.provider.Property;
+import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFile;
 import org.gradle.api.tasks.Nested;
@@ -54,6 +55,7 @@ import org.gradle.work.DisableCachingByDefault;
 import net.fabricmc.loom.LoomGradleExtension;
 import net.fabricmc.loom.LoomGradlePlugin;
 import net.fabricmc.loom.api.mappings.layered.MappingsNamespace;
+import net.fabricmc.loom.configuration.providers.minecraft.MinecraftJar;
 import net.fabricmc.loom.configuration.providers.minecraft.MinecraftVersionMeta;
 import net.fabricmc.loom.configuration.providers.minecraft.mapped.MappedMinecraftProvider;
 import net.fabricmc.loom.task.AbstractLoomTask;
@@ -122,8 +124,9 @@ public abstract class GenerateDLIConfigTask extends AbstractLoomTask {
 		getLog4jConfigPaths().set(getAllLog4JConfigFiles(getProject()));
 
 		if (getSplitSourceSets().get()) {
-			getClientGameJarPath().set(getGameJarPath("client"));
-			getCommonGameJarPath().set(getGameJarPath("common"));
+			final var split = (MappedMinecraftProvider.Split) getExtension().getNamedMinecraftProvider();
+			getClientGameJarPath().set(getGameJarPath(split.getClientOnlyJar()));
+			getCommonGameJarPath().set(getGameJarPath(split.getCommonJar()));
 		}
 
 		getAssetsDirectoryPath().set(new File(getExtension().getFiles().getUserCache(), "assets").getAbsolutePath());
@@ -193,14 +196,9 @@ public abstract class GenerateDLIConfigTask extends AbstractLoomTask {
 				.collect(Collectors.joining(","));
 	}
 
-	private String getGameJarPath(String env) {
-		MappedMinecraftProvider.Split split = (MappedMinecraftProvider.Split) getExtension().getNamedMinecraftProvider();
-
-		return switch (env) {
-		case "client" -> split.getClientOnlyJar().getPath().toAbsolutePath().toString();
-		case "common" -> split.getCommonJar().getPath().toAbsolutePath().toString();
-		default -> throw new UnsupportedOperationException();
-		};
+	private Provider<String> getGameJarPath(MinecraftJar minecraftJar) {
+		return getExtension().getNamedMinecraftProvider().getRuntimeJar(minecraftJar)
+				.map(jar -> jar.getAsFile().getAbsolutePath());
 	}
 
 	private static boolean ansiSupportedIde(Project project) {

@@ -38,6 +38,17 @@ import net.fabricmc.loom.LoomGradleExtension;
 import net.fabricmc.loom.LoomGradlePlugin;
 
 public final class GradleUtils {
+	public static boolean isCIBuild() {
+		final String loomProperty = System.getProperty("fabric.loom.ci");
+
+		if (loomProperty != null) {
+			return loomProperty.equalsIgnoreCase("true");
+		}
+
+		// CI seems to be set by most popular CI services
+		return System.getenv("CI") != null;
+	}
+
 	private GradleUtils() {
 	}
 

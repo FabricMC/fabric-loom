@@ -30,6 +30,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.function.Consumer;
 
 import javax.inject.Inject;
@@ -64,6 +65,7 @@ import net.fabricmc.loom.configuration.providers.mappings.MappingConfiguration;
 import net.fabricmc.loom.configuration.providers.mappings.NoRemapMappingConfiguration;
 import net.fabricmc.loom.configuration.providers.mappings.RemapMappingConfiguration;
 import net.fabricmc.loom.configuration.providers.minecraft.MinecraftCacheLocks;
+import net.fabricmc.loom.configuration.providers.minecraft.MinecraftJar;
 import net.fabricmc.loom.configuration.providers.minecraft.MinecraftMetadataProvider;
 import net.fabricmc.loom.configuration.providers.minecraft.MinecraftProvider;
 import net.fabricmc.loom.configuration.providers.minecraft.MinecraftSourceSets;
@@ -170,7 +172,6 @@ public abstract class CompileConfiguration implements Runnable {
 				setupMixinAp(mixin);
 			}
 
-			configureDecompileTasks(configContext);
 			configureTestTask();
 		});
 
@@ -263,20 +264,31 @@ public abstract class CompileConfiguration implements Runnable {
 		final NamedMinecraftProvider<?> namedMinecraftProvider = extension.getNamedMinecraftProvider();
 
 		final var provideContext = new AbstractMappedMinecraftProvider.ProvideContext(false, extension.refreshDeps(), configContext);
+		final List<MinecraftJar> namedJars;
 
 		synchronized (cacheLock) {
 			if (intermediaryMinecraftProvider != null) {
 				intermediaryMinecraftProvider.provide(provideContext);
 			}
 
-			namedMinecraftProvider.provide(provideContext);
+			namedJars = namedMinecraftProvider.provide(provideContext);
 		}
 
 		if (intermediaryMinecraftProvider != null) {
 			intermediaryMinecraftProvider.applyDependencies();
 		}
 
-		namedMinecraftProvider.applyDependencies();
+		final var processors = extension.getMinecraftJarProcessorTasks();
+		processors.register(getProject(), namedJars);
+
+		final var decompile = extension.getMinecraftJarConfiguration().get().createDecompileConfiguration(getProject());
+		decompile.afterEvaluation();
+
+		if (processors.isEnabled()) {
+			namedMinecraftProvider.applyTaskDependencies(GradleUtils.isCIBuild() ? processors::getOutput : decompile::getDefaultClassesJar);
+		} else {
+			namedMinecraftProvider.applyDependencies();
+		}
 	}
 
 	private void registerGameProcessors(ConfigContext configContext) {
@@ -326,14 +338,6 @@ public abstract class CompileConfiguration implements Runnable {
 			getProject().getLogger().info("Configuring compiler arguments for Groovy");
 			new GroovyApInvoker(getProject()).configureMixin();
 		}
-	}
-
-	private void configureDecompileTasks(ConfigContext configContext) {
-		final LoomGradleExtension extension = configContext.extension();
-
-		extension.getMinecraftJarConfiguration().get()
-				.createDecompileConfiguration(getProject())
-				.afterEvaluation();
 	}
 
 	private void configureTestTask() {

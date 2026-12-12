@@ -124,11 +124,15 @@ public abstract class AbstractMappedMinecraftProvider<M extends MinecraftProvide
 
 	/// Adds the prepared Minecraft artifacts to the consuming project's configurations.
 	public void applyDependencies() {
+		applyDependencies(this::getDependencyNotation);
+	}
+
+	protected void applyDependencies(Function<MinecraftJar.Type, ?> dependency) {
 		final List<MinecraftJar.Type> dependencyTargets = getDependencyTypes();
 
 		if (!dependencyTargets.isEmpty()) {
 			MinecraftSourceSets.get(getProject()).applyDependencies(
-					(configuration, type) -> getProject().getDependencies().add(configuration, getDependencyNotation(type)),
+					(configuration, type) -> getProject().getDependencies().add(configuration, dependency.apply(type)),
 					dependencyTargets
 			);
 		}

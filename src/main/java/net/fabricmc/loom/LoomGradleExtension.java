@@ -42,6 +42,7 @@ import net.fabricmc.loom.api.mappings.layered.MappingsNamespace;
 import net.fabricmc.loom.configuration.InstallerData;
 import net.fabricmc.loom.configuration.accesswidener.AccessWidenerFile;
 import net.fabricmc.loom.configuration.mods.ArtifactMetadata;
+import net.fabricmc.loom.configuration.processors.MinecraftJarProcessorTasks;
 import net.fabricmc.loom.configuration.providers.mappings.LayeredMappingsFactory;
 import net.fabricmc.loom.configuration.providers.mappings.MappingConfiguration;
 import net.fabricmc.loom.configuration.providers.mappings.RemapMappingConfiguration;
@@ -93,6 +94,8 @@ public interface LoomGradleExtension extends LoomGradleExtensionAPI {
 	MappingConfiguration getMappingConfigurationOrNull();
 
 	void setMappingConfiguration(MappingConfiguration mappingConfiguration);
+
+	MinecraftJarProcessorTasks getMinecraftJarProcessorTasks();
 
 	NamedMinecraftProvider<?> getNamedMinecraftProvider();
 

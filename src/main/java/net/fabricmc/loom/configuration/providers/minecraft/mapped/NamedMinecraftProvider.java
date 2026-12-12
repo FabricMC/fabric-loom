@@ -24,22 +24,28 @@
 
 package net.fabricmc.loom.configuration.providers.minecraft.mapped;
 
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
 
 import org.gradle.api.Project;
+import org.gradle.api.file.RegularFile;
+import org.gradle.api.provider.Provider;
 
 import net.fabricmc.loom.api.mappings.layered.MappingsNamespace;
 import net.fabricmc.loom.configuration.providers.minecraft.LegacyMergedMinecraftProvider;
 import net.fabricmc.loom.configuration.providers.minecraft.MergedMinecraftProvider;
 import net.fabricmc.loom.configuration.providers.minecraft.MinecraftJar;
 import net.fabricmc.loom.configuration.providers.minecraft.MinecraftProvider;
-import net.fabricmc.loom.configuration.providers.minecraft.MinecraftSourceSets;
 import net.fabricmc.loom.configuration.providers.minecraft.SingleJarEnvType;
 import net.fabricmc.loom.configuration.providers.minecraft.SingleJarMinecraftProvider;
 import net.fabricmc.loom.configuration.providers.minecraft.SplitMinecraftProvider;
 import net.fabricmc.tinyremapper.TinyRemapper;
 
 public abstract class NamedMinecraftProvider<M extends MinecraftProvider> extends AbstractMappedMinecraftProvider<M> {
+	private final Map<MinecraftJar.Type, Provider<RegularFile>> taskJars = new EnumMap<>(MinecraftJar.Type.class);
+
 	public NamedMinecraftProvider(Project project, M minecraftProvider) {
 		super(project, minecraftProvider);
 	}
@@ -52,6 +58,33 @@ public abstract class NamedMinecraftProvider<M extends MinecraftProvider> extend
 	@Override
 	public MavenScope getMavenScope() {
 		return MavenScope.GLOBAL;
+	}
+
+	@Override
+	protected boolean requiresBackupJars() {
+		return !extension.getMinecraftJarProcessorTasks().isEnabled();
+	}
+
+	@Override
+	protected String getVersion() {
+		// Legacy genSources rewrites the named jar in place. Keep task inputs independent of those line numbers.
+		return extension.getMinecraftJarProcessorTasks().isEnabled() ? super.getVersion() + "-pre-decompile" : super.getVersion();
+	}
+
+	public void applyTaskDependencies(Function<MinecraftJar.Type, Provider<RegularFile>> output) {
+		for (MinecraftJar.Type type : getDependencyTypes()) {
+			taskJars.put(type, output.apply(type));
+		}
+
+		applyDependencies(type -> getProject().files(taskJars.get(type)));
+	}
+
+	public Provider<RegularFile> getRuntimeJar(MinecraftJar jar) {
+		if (taskJars.isEmpty()) {
+			return getProject().getObjects().fileProperty().fileValue(jar.toFile());
+		}
+
+		return taskJars.get(jar.getType());
 	}
 
 	public static final class MergedImpl extends NamedMinecraftProvider<MergedMinecraftProvider> implements Merged {
@@ -111,10 +144,7 @@ public abstract class NamedMinecraftProvider<M extends MinecraftProvider> extend
 			getMavenHelper(MinecraftJar.Type.MERGED).savePom();
 
 			if (context.applyDependencies()) {
-				MinecraftSourceSets.get(getProject()).applyDependencies(
-						(configuration, type) -> getProject().getDependencies().add(configuration, getDependencyNotation(type)),
-						getDependencyTypes()
-				);
+				applyDependencies();
 			}
 
 			return minecraftJars;

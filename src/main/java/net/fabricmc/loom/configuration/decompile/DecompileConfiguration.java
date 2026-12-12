@@ -25,10 +25,15 @@
 package net.fabricmc.loom.configuration.decompile;
 
 import org.gradle.api.Project;
+import org.gradle.api.file.RegularFile;
+import org.gradle.api.provider.Provider;
 
 import net.fabricmc.loom.LoomGradleExtension;
 import net.fabricmc.loom.configuration.providers.minecraft.MinecraftJar;
+import net.fabricmc.loom.configuration.providers.minecraft.mapped.AbstractMappedMinecraftProvider;
 import net.fabricmc.loom.configuration.providers.minecraft.mapped.MappedMinecraftProvider;
+import net.fabricmc.loom.task.AbstractRemapJarTask;
+import net.fabricmc.loom.task.GenerateSourcesTask;
 
 public abstract class DecompileConfiguration<T extends MappedMinecraftProvider> {
 	static final String DEFAULT_DECOMPILER = "Vineflower";
@@ -46,4 +51,41 @@ public abstract class DecompileConfiguration<T extends MappedMinecraftProvider> 
 	public abstract String getTaskName(MinecraftJar.Type type);
 
 	public abstract void afterEvaluation();
+
+	public Provider<RegularFile> getDefaultClassesJar(MinecraftJar.Type type) {
+		final String taskName = getTaskName(type) + "With" + DEFAULT_DECOMPILER;
+		return project.getTasks().named(taskName, GenerateSourcesTask.class).flatMap(GenerateSourcesTask::getClassesOutputJar);
+	}
+
+	protected void configureJar(GenerateSourcesTask task, MinecraftJar jar) {
+		task.getInputJarName().set(jar.getName());
+		task.getClassesInputJar().set(getDecompileInput(jar));
+
+		if (extension.getMinecraftJarProcessorTasks().isEnabled()) {
+			final String path = "loom/" + task.getName() + "/minecraft-" + jar.getName();
+			final var buildDirectory = project.getLayout().getBuildDirectory();
+			task.getClassesOutputJar().set(buildDirectory.file(path + ".jar"));
+			task.getSourcesOutputJar().set(buildDirectory.file(path + "-sources.jar"));
+		} else {
+			task.mustRunAfter(project.getTasks().withType(AbstractRemapJarTask.class));
+			task.getClassesOutputJar().fileValue(jar.toFile());
+			task.getSourcesOutputJar().fileValue(GenerateSourcesTask.getJarFileWithSuffix("-sources.jar", jar.getPath()));
+		}
+
+		for (MinecraftJar other : minecraftProvider.getMinecraftJars()) {
+			if (other.getType() != jar.getType()) {
+				task.getMinecraftCompileLibraries().from(getDecompileInput(other));
+			}
+		}
+	}
+
+	private Provider<RegularFile> getDecompileInput(MinecraftJar jar) {
+		final var processors = extension.getMinecraftJarProcessorTasks();
+
+		if (processors.isEnabled()) {
+			return processors.getOutput(jar.getType());
+		}
+
+		return project.getObjects().fileProperty().fileValue(AbstractMappedMinecraftProvider.getBackupJarPath(jar).toFile());
+	}
 }

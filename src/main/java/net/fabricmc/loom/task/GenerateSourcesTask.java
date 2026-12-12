@@ -37,7 +37,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.Collection;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -75,7 +74,6 @@ import net.fabricmc.loom.api.decompilers.DecompilerOptions;
 import net.fabricmc.loom.api.decompilers.LoomDecompiler;
 import net.fabricmc.loom.api.mappings.layered.MappingsNamespace;
 import net.fabricmc.loom.configuration.providers.minecraft.MinecraftJar;
-import net.fabricmc.loom.configuration.providers.minecraft.mapped.AbstractMappedMinecraftProvider;
 import net.fabricmc.loom.decompilers.ClassLineNumbers;
 import net.fabricmc.loom.decompilers.LineNumberRemapper;
 import net.fabricmc.loom.decompilers.cache.CachedData;
@@ -113,20 +111,20 @@ public abstract class GenerateSourcesTask extends AbstractLoomTask {
 	public abstract Property<String> getInputJarName();
 
 	@Classpath
-	protected abstract RegularFileProperty getClassesInputJar();
+	public abstract RegularFileProperty getClassesInputJar();
 
 	@Classpath
 	protected abstract ConfigurableFileCollection getClasspath();
 
 	@Classpath
-	protected abstract ConfigurableFileCollection getMinecraftCompileLibraries();
+	public abstract ConfigurableFileCollection getMinecraftCompileLibraries();
 
 	@OutputFile
 	public abstract RegularFileProperty getSourcesOutputJar();
 
 	// Contains the remapped linenumbers
 	@OutputFile
-	protected abstract RegularFileProperty getClassesOutputJar();
+	public abstract RegularFileProperty getClassesOutputJar();
 
 	@Input
 	@Option(option = "use-cache", description = "Use the decompile cache")
@@ -193,43 +191,10 @@ public abstract class GenerateSourcesTask extends AbstractLoomTask {
 	public GenerateSourcesTask(DecompilerOptions decompilerOptions) {
 		this.decompilerOptions = decompilerOptions;
 
-		getClassesInputJar().fileProvider(getInputJarName().map(minecraftJarName -> {
-			final List<MinecraftJar> minecraftJars = getExtension().getNamedMinecraftProvider().getMinecraftJars();
-
-			for (MinecraftJar minecraftJar : minecraftJars) {
-				if (minecraftJar.getName().equals(minecraftJarName)) {
-					final Path backupJarPath = AbstractMappedMinecraftProvider.getBackupJarPath(minecraftJar);
-
-					if (Files.notExists(backupJarPath)) {
-						throw new IllegalStateException("Input minecraft jar not found at: " + backupJarPath);
-					}
-
-					return backupJarPath.toFile();
-				}
-			}
-
-			throw new IllegalStateException("Input minecraft jar not found: " + getInputJarName().get());
-		}));
-		getClassesOutputJar().fileProvider(getInputJarName().map(minecraftJarName -> {
-			final List<MinecraftJar> minecraftJars = getExtension().getNamedMinecraftProvider().getMinecraftJars();
-
-			for (MinecraftJar minecraftJar : minecraftJars) {
-				if (minecraftJar.getName().equals(minecraftJarName)) {
-					return minecraftJar.toFile();
-				}
-			}
-
-			throw new IllegalStateException("Input minecraft jar not found: " + getInputJarName().get());
-		}));
-
 		getClasspath().from(decompilerOptions.getClasspath()).finalizeValueOnRead();
 		dependsOn(decompilerOptions.getClasspath().getBuiltBy());
 
 		getMinecraftCompileLibraries().from(getProject().getConfigurations().named(Constants.Configurations.MINECRAFT_COMPILE_LIBRARIES));
-		getMinecraftCompileLibraries().from(getInputJarName().map(inputJarName -> getExtension().getNamedMinecraftProvider().getMinecraftJars().stream()
-				.filter(minecraftJar -> !minecraftJar.getName().equals(inputJarName))
-				.map(AbstractMappedMinecraftProvider::getBackupJarPath)
-				.toList()));
 		getDecompileCacheFile().set(getExtension().getFiles().getDecompileCache(CACHE_VERSION));
 
 		getUseCache().convention(true);
@@ -249,8 +214,6 @@ public abstract class GenerateSourcesTask extends AbstractLoomTask {
 		getMaxCacheFileAge().set(GradleUtils.getIntegerPropertyProvider(getProject(), Constants.Properties.DECOMPILE_CACHE_MAX_AGE).orElse(90));
 
 		getDaemonUtilsContext().set(getProject().getObjects().newInstance(DaemonUtils.Context.class, getProject()));
-
-		mustRunAfter(getProject().getTasks().withType(AbstractRemapJarTask.class));
 	}
 
 	@TaskAction
@@ -405,6 +368,7 @@ public abstract class GenerateSourcesTask extends AbstractLoomTask {
 	private void applyLineNumbers(@Nullable ClassLineNumbers lineNumbers, Path classesInputJar, Path classesOutputJar) throws IOException {
 		if (lineNumbers == null) {
 			getLogger().info("No line numbers to remap, skipping remapping");
+			Files.copy(classesInputJar, classesOutputJar, StandardCopyOption.REPLACE_EXISTING);
 			return;
 		}
 

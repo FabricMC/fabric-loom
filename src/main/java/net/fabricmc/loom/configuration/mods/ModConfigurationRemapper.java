@@ -77,6 +77,7 @@ import net.fabricmc.loom.util.Checksum;
 import net.fabricmc.loom.util.Constants;
 import net.fabricmc.loom.util.ExceptionUtil;
 import net.fabricmc.loom.util.SourceRemapper;
+import net.fabricmc.loom.util.gradle.GradleUtils;
 import net.fabricmc.loom.util.service.ServiceFactory;
 
 @SuppressWarnings("UnstableApiUsage")
@@ -322,7 +323,7 @@ public class ModConfigurationRemapper {
 	}
 
 	private static Map<ResolvedArtifact, Path> downloadAllSources(Project project, Set<ResolvedArtifact> resolvedArtifacts) {
-		if (isCIBuild()) {
+		if (GradleUtils.isCIBuild()) {
 			return Map.of();
 		}
 
@@ -368,7 +369,7 @@ public class ModConfigurationRemapper {
 	}
 
 	private static void scheduleSourcesRemapping(Project project, SourceRemapper sourceRemapper, ModDependency dependency) {
-		if (isCIBuild()) {
+		if (GradleUtils.isCIBuild()) {
 			return;
 		}
 
@@ -395,16 +396,5 @@ public class ModConfigurationRemapper {
 
 	public static String replaceIfNullOrEmpty(@Nullable String s, Supplier<String> fallback) {
 		return s == null || s.isEmpty() ? fallback.get() : s;
-	}
-
-	private static boolean isCIBuild() {
-		final String loomProperty = System.getProperty("fabric.loom.ci");
-
-		if (loomProperty != null) {
-			return loomProperty.equalsIgnoreCase("true");
-		}
-
-		// CI seems to be set by most popular CI services
-		return System.getenv("CI") != null;
 	}
 }

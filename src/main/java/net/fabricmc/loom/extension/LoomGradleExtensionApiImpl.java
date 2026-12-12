@@ -62,6 +62,7 @@ import net.fabricmc.loom.api.mappings.intermediate.IntermediateMappingsProvider;
 import net.fabricmc.loom.api.mappings.layered.MappingsNamespace;
 import net.fabricmc.loom.api.mappings.layered.spec.LayeredMappingSpecBuilder;
 import net.fabricmc.loom.api.processor.MinecraftJarProcessor;
+import net.fabricmc.loom.api.processor.MinecraftJarProcessorTask;
 import net.fabricmc.loom.api.remapping.RemapperExtension;
 import net.fabricmc.loom.api.remapping.RemapperParameters;
 import net.fabricmc.loom.configuration.IncludeConfigurations;
@@ -69,6 +70,7 @@ import net.fabricmc.loom.configuration.RemapConfigurations;
 import net.fabricmc.loom.configuration.ide.RunConfigSettings;
 import net.fabricmc.loom.configuration.mods.ArtifactMetadata;
 import net.fabricmc.loom.configuration.processors.JarProcessor;
+import net.fabricmc.loom.configuration.processors.MinecraftJarProcessorTasks;
 import net.fabricmc.loom.configuration.providers.mappings.LayeredMappingSpec;
 import net.fabricmc.loom.configuration.providers.mappings.LayeredMappingSpecBuilderImpl;
 import net.fabricmc.loom.configuration.providers.mappings.LayeredMappingsFactory;
@@ -118,6 +120,7 @@ public abstract class LoomGradleExtensionApiImpl implements LoomGradleExtensionA
 	private final NamedDomainObjectContainer<DecompilerOptions> decompilers;
 	private final NamedDomainObjectContainer<ModSettings> mods;
 	private final NamedDomainObjectList<RemapConfigurationSettings> remapConfigurations;
+	private final MinecraftJarProcessorTasks minecraftJarProcessorTasks = new MinecraftJarProcessorTasks();
 	private final ListProperty<MinecraftJarProcessor<?>> minecraftJarProcessors;
 	protected final ListProperty<RemapperExtensionHolder> remapperExtensions;
 
@@ -257,6 +260,20 @@ public abstract class LoomGradleExtensionApiImpl implements LoomGradleExtensionA
 	@Override
 	public ListProperty<JarProcessor> getGameJarProcessors() {
 		return jarProcessors;
+	}
+
+	public MinecraftJarProcessorTasks getMinecraftJarProcessorTasks() {
+		return minecraftJarProcessorTasks;
+	}
+
+	@Override
+	public void useTaskBasedMinecraftJars() {
+		minecraftJarProcessorTasks.enable();
+	}
+
+	@Override
+	public <T extends MinecraftJarProcessorTask> void addMinecraftJarProcessorTask(String name, Class<T> type, Action<? super T> configure) {
+		minecraftJarProcessorTasks.add(name, type, configure);
 	}
 
 	@Override
@@ -570,7 +587,10 @@ public abstract class LoomGradleExtensionApiImpl implements LoomGradleExtensionA
 
 	@Override
 	public FileCollection getNamedMinecraftJars() {
-		return LoomGradleExtension.get(getProject()).getMinecraftJars(MappingsNamespace.NAMED);
+		return getProject().files(getProject().provider(() -> {
+			final var provider = LoomGradleExtension.get(getProject()).getNamedMinecraftProvider();
+			return provider.getMinecraftJars().stream().map(provider::getRuntimeJar).toList();
+		}));
 	}
 
 	@Override

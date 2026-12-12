@@ -148,6 +148,32 @@ class RunConfigTest extends Specification implements GradleProjectTestTrait {
 		result.output.contains("Attempting to load Hot-Swap agent")
 	}
 
+	def "idea sync builds task-based Minecraft jars without run configurations"() {
+		setup:
+		def gradle = gradleProject(project: "splitSources")
+		gradle.buildGradle << '''
+			loom {
+				useTaskBasedMinecraftJars()
+				runs.clear()
+			}
+
+			afterEvaluate {
+				def artifacts = configurations.clientCompileClasspath.incoming.artifacts.artifactFiles
+				assert artifacts.files.containsAll(loom.namedMinecraftJars.files)
+			}
+		'''
+
+		when:
+		def result = gradle.run(tasks: [], args: [
+			"-Didea.sync.active=true",
+			"-Dfabric.loom.ci=false"
+		])
+
+		then:
+		result.task(":genCommonSourcesWithVineflower").outcome == SUCCESS
+		result.task(":genClientOnlySourcesWithVineflower").outcome == SUCCESS
+	}
+
 	@RestoreSystemProperties
 	@Unroll
 	def "idea auto configuration (gradle #version)"() {

@@ -51,6 +51,7 @@ import net.fabricmc.loom.api.manifest.VersionsManifestsAPI;
 import net.fabricmc.loom.api.mappings.intermediate.IntermediateMappingsProvider;
 import net.fabricmc.loom.api.mappings.layered.spec.LayeredMappingSpecBuilder;
 import net.fabricmc.loom.api.processor.MinecraftJarProcessor;
+import net.fabricmc.loom.api.processor.MinecraftJarProcessorTask;
 import net.fabricmc.loom.api.remapping.RemapperExtension;
 import net.fabricmc.loom.api.remapping.RemapperParameters;
 import net.fabricmc.loom.configuration.ide.RunConfigSettings;
@@ -100,6 +101,21 @@ public interface LoomGradleExtensionAPI {
 	ListProperty<MinecraftJarProcessor<?>> getMinecraftJarProcessors();
 
 	void addMinecraftJarProcessor(Class<? extends MinecraftJarProcessor<?>> clazz, Object... parameters);
+
+	/**
+	 * Enables task-based Minecraft jars even when no processor tasks are registered.
+	 * The default decompiler runs automatically outside CI.
+	 */
+	@ApiStatus.Experimental
+	void useTaskBasedMinecraftJars();
+
+	/**
+	 * Registers a transformation for each named Minecraft jar in registration order.
+	 * Split jars append Common or ClientOnly to the task name. Outside CI the default
+	 * decompiler runs last to update line numbers before the jar is consumed.
+	 */
+	@ApiStatus.Experimental
+	<T extends MinecraftJarProcessorTask> void addMinecraftJarProcessorTask(String name, Class<T> type, Action<? super T> configure);
 
 	ConfigurableFileCollection getLog4jConfigs();
 

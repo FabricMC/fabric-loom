@@ -39,6 +39,75 @@ class DecompileTest extends Specification implements GradleProjectTestTrait {
 	static final String MAPPINGS = "21w13a-net.fabricmc.yarn.21w13a.21w13a+build.30-v2"
 	static final boolean REMAP_JSR_DEFAULT = true
 
+	def "force task-based Minecraft jars without processors"() {
+		setup:
+		def gradle = gradleProject(project: "simple")
+		gradle.buildGradle << '''
+			loom.useTaskBasedMinecraftJars()
+
+			afterEvaluate {
+				def classesJar = tasks.genSourcesWithVineflower.classesOutputJar
+				compileJava {
+					doFirst {
+						assert classpath.contains(classesJar.get().asFile)
+					}
+				}
+			}
+		'''
+
+		when:
+		def result = gradle.run(task: "compileJava", args: ["-Dfabric.loom.ci=false"])
+
+		then:
+		result.task(":genSourcesWithVineflower").outcome == SUCCESS
+		result.task(":compileJava").outcome == SUCCESS
+	}
+
+	def "compile against task-processed Minecraft (CI #ci)"() {
+		setup:
+		def gradle = gradleProject(project: "simple")
+		gradle.buildGradle << '''
+			loom.addMinecraftJarProcessorTask("markMinecraft", net.fabricmc.loom.api.processor.MinecraftJarProcessorTask) {
+				def namedJar = project.loom.namedMinecraftProvider.mergedJar.toFile()
+				doLast {
+					assert inputJar.get().asFile == namedJar
+					def output = outputJar.get().asFile.toPath()
+					java.nio.file.Files.copy(inputJar.get().asFile.toPath(), output, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+					java.nio.file.FileSystems.newFileSystem(output, [:]).withCloseable { jar ->
+						java.nio.file.Files.createFile(jar.getPath("processed.txt"))
+					}
+				}
+			}
+
+			compileJava {
+				doFirst {
+					def minecraft = classpath.files.findAll {
+						it.isFile() && new java.util.zip.ZipFile(it).withCloseable { jar ->
+							jar.getEntry("net/minecraft/block/Block.class") != null
+						}
+					}
+					assert minecraft.size() == 1
+					new java.util.zip.ZipFile(minecraft.first()).withCloseable { jar ->
+						assert jar.getEntry("processed.txt")
+					}
+				}
+			}
+		'''
+
+		when:
+		def result = gradle.run(task: "remapJar", args: [
+			"-Dfabric.loom.ci=${ci}".toString()
+		])
+
+		then:
+		result.task(":markMinecraft").outcome == SUCCESS
+		result.task(":genSourcesWithVineflower")?.outcome == (ci ? null : SUCCESS)
+		result.task(":compileJava").outcome == SUCCESS
+
+		where:
+		ci << [false, true]
+	}
+
 	@Unroll
 	def "#decompiler gradle #version"() {
 		setup:

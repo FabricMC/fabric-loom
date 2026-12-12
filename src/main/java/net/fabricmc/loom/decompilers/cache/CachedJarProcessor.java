@@ -27,6 +27,7 @@ package net.fabricmc.loom.decompilers.cache;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -45,52 +46,33 @@ public record CachedJarProcessor(CachedFileStore<CachedData> fileStore, String b
 	private static final Logger LOGGER = LoggerFactory.getLogger(CachedJarProcessor.class);
 
 	public WorkRequest prepareJob(Path inputJar) throws IOException {
-		boolean isIncomplete = false;
-		boolean hasSomeExisting = false;
-
-		Path incompleteJar = Files.createTempFile("loom-cache-incomplete", ".jar");
-		Path existingClassesJar = Files.createTempFile("loom-cache-existingClasses", ".jar");
-		Path existingSourcesJar = Files.createTempFile("loom-cache-existingSources", ".jar");
-
-		// We must delete the empty files, so they can be created as a zip
-		Files.delete(incompleteJar);
-		Files.delete(existingClassesJar);
-		Files.delete(existingSourcesJar);
-
+		Path existingSourcesJar = createTempJarPath("loom-cache-existingSources");
 		// Sources name -> hash
 		Map<String, String> outputNameMap = new HashMap<>();
 		Map<String, ClassLineNumbers.Entry> lineNumbersMap = new HashMap<>();
+		List<ClassEntry> hits = new ArrayList<>();
+		List<ClassEntry> misses = new ArrayList<>();
 
-		int hits = 0;
-		int misses = 0;
-
-		try (FileSystemUtil.Delegate inputFs = FileSystemUtil.getJarFileSystem(inputJar, false);
-				FileSystemUtil.Delegate incompleteFs = FileSystemUtil.getJarFileSystem(incompleteJar, true);
-				FileSystemUtil.Delegate existingSourcesFs = FileSystemUtil.getJarFileSystem(existingSourcesJar, true);
-				FileSystemUtil.Delegate existingClassesFs = FileSystemUtil.getJarFileSystem(existingClassesJar, true)) {
+		try (FileSystemUtil.Delegate inputFs = FileSystemUtil.getJarFileSystem(inputJar, false)) {
 			final List<ClassEntry> inputClasses = JarWalker.findClasses(inputFs);
 			final Map<String, String> rawEntryHashes = getEntryHashes(inputClasses, inputFs.getRoot());
 
-			for (ClassEntry entry : inputClasses) {
-				String outputFileName = entry.sourcesFileName();
-				String fullHash = baseHash + "/" + entry.hashSuperHierarchy(rawEntryHashes);
+			try (FileSystemUtil.Delegate existingSourcesFs = FileSystemUtil.getJarFileSystem(existingSourcesJar, true)) {
+				for (ClassEntry entry : inputClasses) {
+					String outputFileName = entry.sourcesFileName();
+					String fullHash = baseHash + "/" + entry.hashSuperHierarchy(rawEntryHashes);
+					CachedData entryData = fileStore.getEntry(fullHash);
 
-				final CachedData entryData = fileStore.getEntry(fullHash);
+					if (entryData == null) {
+						outputNameMap.put(outputFileName, fullHash);
+						misses.add(entry);
+						LOGGER.debug("Cached entry ({}) not found, going to process {}", fullHash, outputFileName);
+						continue;
+					}
 
-				if (entryData == null) {
-					// Cached entry was not found, so copy the input to the incomplete jar to be processed
-					entry.copyTo(inputFs.getRoot(), incompleteFs.getRoot());
-					isIncomplete = true;
-					outputNameMap.put(outputFileName, fullHash);
-
-					LOGGER.debug("Cached entry ({}) not found, going to process {}", fullHash, outputFileName);
-					misses++;
-				} else {
-					final Path outputPath = existingSourcesFs.getPath(outputFileName);
+					Path outputPath = existingSourcesFs.getPath(outputFileName);
 					createParentDirectories(outputPath);
 					Files.writeString(outputPath, entryData.sources());
-
-					entry.copyTo(inputFs.getRoot(), existingClassesFs.getRoot());
 
 					if (entryData.lineNumbers() != null) {
 						lineNumbersMap.put(entryData.className(), entryData.lineNumbers());
@@ -98,43 +80,52 @@ public record CachedJarProcessor(CachedFileStore<CachedData> fileStore, String b
 						LOGGER.info("Cached entry ({}) does not have line numbers", outputFileName);
 					}
 
-					hasSomeExisting = true;
-
+					hits.add(entry);
 					LOGGER.debug("Cached entry ({}) found: {}", fullHash, outputFileName);
-					hits++;
 				}
 			}
-		}
 
-		// A jar file that will be created by the work action, containing the newly processed items.
-		Path outputJar = Files.createTempFile("loom-cache-output", ".jar");
-		Files.delete(outputJar);
+			var stats = new CacheStats(hits.size(), misses.size());
+			ClassLineNumbers lineNumbers = lineNumbersMap.isEmpty() ? null : new ClassLineNumbers(Collections.unmodifiableMap(lineNumbersMap));
 
-		final ClassLineNumbers lineNumbers = lineNumbersMap.isEmpty() ? null : new ClassLineNumbers(Collections.unmodifiableMap(lineNumbersMap));
-		final var stats = new CacheStats(hits, misses);
+			if (misses.isEmpty()) {
+				LOGGER.info("All cached entries found, using completed work job");
+				return new CompletedWorkJob(existingSourcesJar).asRequest(stats, lineNumbers);
+			}
 
-		if (isIncomplete && !hasSomeExisting) {
-			// The cache contained nothing of use, fully process the input jar
-			Files.delete(incompleteJar);
-			Files.delete(existingClassesJar);
-			Files.delete(existingSourcesJar);
+			Path outputJar = createTempJarPath("loom-cache-output");
 
-			LOGGER.info("No cached entries found, going to process the whole jar");
-			return new FullWorkJob(inputJar, outputJar, outputNameMap)
-					.asRequest(stats, lineNumbers);
-		} else if (isIncomplete) {
-			// The cache did not contain everything so we have some work to do
+			if (hits.isEmpty()) {
+				Files.delete(existingSourcesJar);
+				LOGGER.info("No cached entries found, going to process the whole jar");
+				return new FullWorkJob(inputJar, outputJar, outputNameMap).asRequest(stats, lineNumbers);
+			}
+
+			Path incompleteJar = copyClasses(inputFs.getRoot(), misses, "loom-cache-incomplete");
+			Path existingClassesJar = copyClasses(inputFs.getRoot(), hits, "loom-cache-existingClasses");
 			LOGGER.info("Some cached entries found, using partial work job");
 			return new PartialWorkJob(incompleteJar, existingSourcesJar, existingClassesJar, outputJar, outputNameMap)
 					.asRequest(stats, lineNumbers);
-		} else {
-			// The cached contained everything we need, so the existing jar is the output
-			LOGGER.info("All cached entries found, using completed work job");
-			Files.delete(incompleteJar);
-			Files.delete(existingClassesJar);
-			return new CompletedWorkJob(existingSourcesJar)
-					.asRequest(stats, lineNumbers);
 		}
+	}
+
+	private static Path createTempJarPath(String prefix) throws IOException {
+		Path path = Files.createTempFile(prefix, ".jar");
+		// ZipFS needs a missing file to create a new archive.
+		Files.delete(path);
+		return path;
+	}
+
+	private static Path copyClasses(Path inputRoot, List<ClassEntry> entries, String prefix) throws IOException {
+		Path jar = createTempJarPath(prefix);
+
+		try (FileSystemUtil.Delegate outputFs = FileSystemUtil.getJarFileSystem(jar, true)) {
+			for (ClassEntry entry : entries) {
+				entry.copyTo(inputRoot, outputFs.getRoot());
+			}
+		}
+
+		return jar;
 	}
 
 	private static Map<String, String> getEntryHashes(List<ClassEntry> entries, Path root) throws IOException {

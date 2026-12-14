@@ -28,6 +28,8 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
 
 import org.cadixdev.lorenz.MappingSet;
 import org.cadixdev.mercury.Mercury;
@@ -46,6 +48,7 @@ import org.gradle.api.tasks.OutputDirectory;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
 
+import net.fabricmc.loom.LoomGradleExtension;
 import net.fabricmc.loom.api.mappings.layered.MappingsNamespace;
 import net.fabricmc.loom.configuration.providers.mappings.TinyMappingsService;
 import net.fabricmc.loom.util.DeletingFileVisitor;
@@ -54,6 +57,8 @@ import net.fabricmc.loom.util.service.Service;
 import net.fabricmc.loom.util.service.ServiceFactory;
 import net.fabricmc.loom.util.service.ServiceType;
 import net.fabricmc.lorenztiny.TinyMappingsJoiner;
+import net.fabricmc.mappingio.tree.MappingTree;
+import net.fabricmc.mappingio.tree.MappingTreeView;
 
 public final class MigrateSourceCodeMappingsService extends Service<MigrateSourceCodeMappingsService.Options> {
 	private static final ServiceType<Options, MigrateSourceCodeMappingsService> TYPE = new ServiceType<>(Options.class, MigrateSourceCodeMappingsService.class);
@@ -65,6 +70,8 @@ public final class MigrateSourceCodeMappingsService extends Service<MigrateSourc
 	public interface Options extends Service.Options {
 		@Nested
 		Property<MigrateMappingsService.Options> getMappings();
+		@Nested
+		Property<TinyMappingsService.Options> getSourceBaseMappings();
 		@InputDirectory
 		@PathSensitive(PathSensitivity.ABSOLUTE)
 		DirectoryProperty getInputDir();
@@ -79,6 +86,7 @@ public final class MigrateSourceCodeMappingsService extends Service<MigrateSourc
 
 		return TYPE.create(project, (o) -> {
 			o.getMappings().set(MigrateMappingsService.createOptions(project, targetMappings));
+			o.getSourceBaseMappings().set(TinyMappingsService.createOptions(project, LoomGradleExtension.get(project).getMappingConfiguration().getBaseTinyMappings()));
 			o.getSourceCompatibility().set(javaVersion.toString());
 			o.getInputDir().set(inputDir);
 			o.getOutputDir().set(outputDir);
@@ -100,6 +108,23 @@ public final class MigrateSourceCodeMappingsService extends Service<MigrateSourc
 			throw new IllegalArgumentException("Input and output directories must not overlap: " + inputDir + " and " + outputDir);
 		}
 
+		final MigrateMappingsService migrateMappingsService = getServiceFactory().get(getOptions().getMappings());
+		final MappingsService sourceMappingsService = migrateMappingsService.getSourceMappingsService();
+		final TinyMappingsService targetMappingsService = migrateMappingsService.getTargetMappingsService();
+		final MappingTree sourceTree = sourceMappingsService.getMemoryMappingTree();
+		final MappingTree targetTree = targetMappingsService.getMappingTree();
+		final TinyMappingsService sourceBaseMappingsService = getServiceFactory().get(getOptions().getSourceBaseMappings().get());
+
+		if (sameNames(sourceBaseMappingsService.getMappingTree(), targetTree)) {
+			throw new IllegalArgumentException("Source and target mappings have identical class, field and method names; nothing to migrate");
+		}
+
+		final MappingSet mappingSet = new TinyMappingsJoiner(
+				sourceTree, MappingsNamespace.NAMED.toString(),
+				targetTree, MappingsNamespace.NAMED.toString(),
+				MappingsNamespace.INTERMEDIARY.toString()
+		).read();
+
 		if (Files.exists(outputDir)) {
 			DeletingFileVisitor.deleteDirectory(outputDir);
 		}
@@ -109,16 +134,6 @@ public final class MigrateSourceCodeMappingsService extends Service<MigrateSourc
 		Mercury mercury = new Mercury();
 		mercury.setGracefulClasspathChecks(true);
 		mercury.setSourceCompatibility(getOptions().getSourceCompatibility().get());
-
-		final MigrateMappingsService migrateMappingsService = getServiceFactory().get(getOptions().getMappings());
-		final MappingsService sourceMappingsService = migrateMappingsService.getSourceMappingsService();
-		final TinyMappingsService targetMappingsService = migrateMappingsService.getTargetMappingsService();
-
-		final MappingSet mappingSet = new TinyMappingsJoiner(
-				sourceMappingsService.getMemoryMappingTree(), MappingsNamespace.NAMED.toString(),
-				targetMappingsService.getMappingTree(), MappingsNamespace.NAMED.toString(),
-				MappingsNamespace.INTERMEDIARY.toString()
-		).read();
 
 		mercury.getProcessors().add(MixinRemapper.create(mappingSet));
 		mercury.getProcessors().add(MercuryRemapper.create(mappingSet));
@@ -145,4 +160,51 @@ public final class MigrateSourceCodeMappingsService extends Service<MigrateSourc
 		// clean file descriptors
 		System.gc();
 	}
+
+	private static boolean sameNames(MappingTreeView source, MappingTreeView target) {
+		String intermediary = MappingsNamespace.INTERMEDIARY.toString();
+		String named = MappingsNamespace.NAMED.toString();
+
+		if (source.getNamespaceId(intermediary) == MappingTreeView.NULL_NAMESPACE_ID || target.getNamespaceId(intermediary) == MappingTreeView.NULL_NAMESPACE_ID
+				|| source.getNamespaceId(named) == MappingTreeView.NULL_NAMESPACE_ID || target.getNamespaceId(named) == MappingTreeView.NULL_NAMESPACE_ID) {
+			return false;
+		}
+
+		Map<NameKey, String> sourceNames = mappedNames(source, intermediary, named);
+		return !sourceNames.isEmpty() && sourceNames.equals(mappedNames(target, intermediary, named));
+	}
+
+	private static Map<NameKey, String> mappedNames(MappingTreeView tree, String intermediary, String named) {
+		Map<NameKey, String> names = new HashMap<>();
+
+		for (var cls : tree.getClasses()) {
+			String owner = cls.getName(intermediary);
+
+			if (owner == null) {
+				continue;
+			}
+
+			putName(names, new NameKey("class", owner, "", ""), owner, cls.getName(named));
+
+			for (var field : cls.getFields()) {
+				String name = field.getName(intermediary);
+				putName(names, new NameKey("field", owner, name, field.getDesc(intermediary)), name, field.getName(named));
+			}
+
+			for (var method : cls.getMethods()) {
+				String name = method.getName(intermediary);
+				putName(names, new NameKey("method", owner, name, method.getDesc(intermediary)), name, method.getName(named));
+			}
+		}
+
+		return names;
+	}
+
+	private static void putName(Map<NameKey, String> names, NameKey key, String intermediary, String named) {
+		if (intermediary != null && named != null && !intermediary.equals(named)) {
+			names.put(key, named);
+		}
+	}
+
+	private record NameKey(String kind, String owner, String name, String descriptor) { }
 }

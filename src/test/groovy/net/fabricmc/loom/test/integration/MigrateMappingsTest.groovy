@@ -33,6 +33,45 @@ import static net.fabricmc.loom.test.LoomTestConstants.STANDARD_TEST_VERSIONS
 import static org.gradle.testkit.runner.TaskOutcome.SUCCESS
 
 class MigrateMappingsTest extends Specification implements GradleProjectTestTrait {
+	def "Reject identical mappings without changing files"() {
+		setup:
+		def gradle = gradleProject(project: "minimalBase")
+		gradle.buildGradle << """
+			dependencies {
+				minecraft 'com.mojang:minecraft:24w36a'
+				mappings ${sourceMappings}
+			}
+		""".stripIndent()
+		def sourceFile = new File(gradle.projectDir, "src/main/java/example/Test.java")
+		sourceFile.parentFile.mkdirs()
+		sourceFile.text = "package example; class Test {}"
+		def outputFile = new File(gradle.projectDir, "remappedSrc/keep.txt")
+		outputFile.parentFile.mkdirs()
+		outputFile.text = "keep"
+
+		when:
+		def tasks = [
+			"migrateMappings",
+			"--mappings",
+			targetMappings
+		]
+		if (overrideInputs) {
+			tasks.add("--overrideInputsIHaveABackup")
+		}
+		def result = gradle.run(tasks: tasks, expectFailure: true)
+
+		then:
+		result.output.contains("Source and target mappings have identical class, field and method names; nothing to migrate")
+		sourceFile.text == "package example; class Test {}"
+		outputFile.text == "keep"
+
+		where:
+		sourceMappings                             | targetMappings                          | overrideInputs
+		"loom.officialMojangMappings()"            | "net.minecraft:mappings:24w36a"        | false
+		"loom.officialMojangMappings()"            | "net.minecraft:mappings:24w36a"        | true
+		"'net.fabricmc:yarn:24w36a+build.6:v2'"    | "24w36a+build.6"                       | false
+	}
+
 	@Unroll
 	def "Migrate mappings yarn short hand (gradle #version)"() {
 		setup:

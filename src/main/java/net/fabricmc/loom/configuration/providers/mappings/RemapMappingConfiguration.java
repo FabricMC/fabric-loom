@@ -68,6 +68,10 @@ public final class RemapMappingConfiguration extends MappingConfiguration {
 	@Nullable
 	private Map<String, String> signatureFixes;
 
+	public Path getBaseTinyMappings() {
+		return baseTinyMappings;
+	}
+
 	private RemapMappingConfiguration(String mappingsIdentifier, Path mappingsWorkingDir, Path inputJar, ServiceFactory serviceFactory) {
 		super(mappingsIdentifier, inputJar);
 		this.serviceFactory = serviceFactory;

@@ -57,6 +57,12 @@ public final class GradleTaskIntellijRunConfigWriter extends AbstractIntellijRun
 			".name"
 	);
 
+	/**
+	 * The {@code externalProjectPath} value written by older Loom versions for all Gradle run
+	 * configurations.
+	 */
+	static final String LEGACY_EXTERNAL_PROJECT_PATH = "$PROJECT_DIR$";
+
 	public GradleTaskIntellijRunConfigWriter(RunConfiguration run, Project project) {
 		super(run, project);
 	}
@@ -85,33 +91,28 @@ public final class GradleTaskIntellijRunConfigWriter extends AbstractIntellijRun
 	 * configuration.
 	 *
 	 * <p>IntelliJ expands {@code $PROJECT_DIR$} to its project root, which is not necessarily the
-	 * Gradle build root. If the Gradle root is an IntelliJ project itself, the existing
-	 * {@code $PROJECT_DIR$} value is kept. If an enclosing directory is the IntelliJ project root,
-	 * the Gradle root is expressed relative to it (for example
-	 * {@code $PROJECT_DIR$/mod}). Otherwise the Gradle root is not reachable from the IntelliJ
-	 * project root via a relative path, so its absolute path is used.
+	 * Gradle build root. If the Gradle root is an IntelliJ project itself, or no enclosing
+	 * IntelliJ project can be identified, the existing {@code $PROJECT_DIR$} value is kept. If an
+	 * enclosing directory is the IntelliJ project root, the Gradle root is expressed relative to it
+	 * (for example {@code $PROJECT_DIR$/mod}).
 	 */
 	private String getExternalProjectPath() {
 		File gradleRoot = project.getRootProject().getProjectDir().getAbsoluteFile();
 		File intellijRoot = findIntellijProjectDirectory(gradleRoot);
 
 		if (intellijRoot == null) {
-			return "$PROJECT_DIR$";
+			return LEGACY_EXTERNAL_PROJECT_PATH;
 		}
 
 		Path intellijRootPath = intellijRoot.toPath().toAbsolutePath().normalize();
 		Path gradleRootPath = gradleRoot.toPath().toAbsolutePath().normalize();
 
-		if (!gradleRootPath.startsWith(intellijRootPath)) {
-			return gradleRootPath.toString().replace(File.separatorChar, '/');
-		}
-
 		if (gradleRootPath.equals(intellijRootPath)) {
-			return "$PROJECT_DIR$";
+			return LEGACY_EXTERNAL_PROJECT_PATH;
 		}
 
 		String relativePath = intellijRootPath.relativize(gradleRootPath).toString().replace(File.separatorChar, '/');
-		return "$PROJECT_DIR$/" + relativePath;
+		return LEGACY_EXTERNAL_PROJECT_PATH + "/" + relativePath;
 	}
 
 	/**

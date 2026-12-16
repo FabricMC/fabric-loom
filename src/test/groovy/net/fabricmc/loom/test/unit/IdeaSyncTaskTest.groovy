@@ -303,6 +303,51 @@ class IdeaSyncTaskTest extends Specification {
 		Files.notExists(launchFile.parent.resolve("backups/Minecraft_Client.xml.backup"))
 	}
 
+	def "write launch file migrates legacy gradle external project path while preserving user edits"() {
+		given:
+		def project = mockJavaProject("root")
+		def launchFile = project.file(".idea/runConfigurations/Minecraft_Client.xml").toPath()
+		Files.createDirectories(launchFile.parent)
+		def userEdit = '<option name="scriptParameters" value="-Duser.custom=true" />'
+		def legacyXml = expectedGradleRunConfigXml("Minecraft Client", ":runClient", "\$PROJECT_DIR\$")
+				.replace('<option name="scriptParameters" value="" />', userEdit)
+		Files.writeString(launchFile, legacyXml, StandardCharsets.UTF_8)
+
+		def config = project.objects.newInstance(IdeaSyncTask.IntellijRunConfig)
+		config.runConfigXml.set(expectedGradleRunConfigXml("Minecraft Client", ":runClient", "\$PROJECT_DIR\$/mod"))
+		config.runConfigType.set(IntellijRunConfigWriter.GRADLE_TASK_TYPE)
+		config.launchFile.set(launchFile.toFile())
+
+		when:
+		config.writeLaunchFile()
+
+		then:
+		Files.readString(launchFile, StandardCharsets.UTF_8) == expectedGradleRunConfigXml("Minecraft Client", ":runClient", "\$PROJECT_DIR\$/mod")
+				.replace('<option name="scriptParameters" value="" />', userEdit)
+		Files.readString(launchFile.parent.resolve("backups/Minecraft_Client.xml.backup"), StandardCharsets.UTF_8) == legacyXml
+	}
+
+	def "write launch file leaves gradle run config using the expected external project path unchanged"() {
+		given:
+		def project = mockJavaProject("root")
+		def launchFile = project.file(".idea/runConfigurations/Minecraft_Client.xml").toPath()
+		Files.createDirectories(launchFile.parent)
+		def existingXml = expectedGradleRunConfigXml("Minecraft Client", ":runClient", "\$PROJECT_DIR\$/mod")
+		Files.writeString(launchFile, existingXml, StandardCharsets.UTF_8)
+
+		def config = project.objects.newInstance(IdeaSyncTask.IntellijRunConfig)
+		config.runConfigXml.set(expectedGradleRunConfigXml("Minecraft Client", ":runClient", "\$PROJECT_DIR\$/mod"))
+		config.runConfigType.set(IntellijRunConfigWriter.GRADLE_TASK_TYPE)
+		config.launchFile.set(launchFile.toFile())
+
+		when:
+		config.writeLaunchFile()
+
+		then:
+		Files.readString(launchFile, StandardCharsets.UTF_8) == existingXml
+		Files.notExists(launchFile.parent.resolve("backups/Minecraft_Client.xml.backup"))
+	}
+
 	def "write launch file does not overwrite matching application config when other inputs change"() {
 		given:
 		def project = mockJavaProject("root")

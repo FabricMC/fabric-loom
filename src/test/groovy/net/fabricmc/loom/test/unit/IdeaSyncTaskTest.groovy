@@ -30,12 +30,17 @@ import java.nio.file.Files
 import org.gradle.api.Project
 import org.gradle.api.plugins.JavaPlugin
 import org.intellij.lang.annotations.Language
+import org.mockito.Mockito
 import spock.lang.Specification
 
+import net.fabricmc.loom.LoomGradleExtension
 import net.fabricmc.loom.configuration.ide.DefaultRunConfigurationSettings
 import net.fabricmc.loom.configuration.ide.RunConfigurationInternal
+import net.fabricmc.loom.configuration.ide.idea.ApplicationIntellijRunConfigWriter
 import net.fabricmc.loom.configuration.ide.idea.IdeaSyncTask
 import net.fabricmc.loom.configuration.ide.idea.IntellijRunConfigWriter
+import net.fabricmc.loom.configuration.providers.minecraft.MinecraftProvider
+import net.fabricmc.loom.configuration.providers.minecraft.MinecraftVersionMeta
 import net.fabricmc.loom.test.util.GradleTestUtil
 import net.fabricmc.loom.util.Arguments
 
@@ -86,6 +91,78 @@ class IdeaSyncTaskTest extends Specification {
 		configs[0].launchFile.get().asFile == new File(project.rootDir, ".idea/runConfigurations/Minecraft_Client.xml")
 		configs[0].runConfigXml.get() == expectedGradleRunConfigXml("Minecraft Client", ":runClient")
 		project.file("run").directory
+	}
+
+	def "application run config only uses an args file when supported"() {
+		given:
+		def project = mockJavaProject("root")
+		def run = mockRunConfig(project, "client", "Minecraft Client", true, false)
+
+		when:
+		def xml = new ApplicationIntellijRunConfigWriter(run, project, [], useArgFile).render()
+
+		then:
+		xml.contains('<shortenClasspath name="ARGS_FILE"') == useArgFile
+		!xml.contains("%IDEA_SHORTEN_CLASSPATH%")
+
+		where:
+		useArgFile << [true, false]
+	}
+
+	def "get run configs only uses an args file for Java 9 and newer"() {
+		given:
+		def project = mockJavaProject("root", null, javaVersion)
+		def run = mockRunConfig(project, "client", "Minecraft Client", true, false)
+
+		when:
+		def configs = IdeaSyncTask.getRunConfigs(project, [run])
+
+		then:
+		configs[0].runConfigXml.get().contains('<shortenClasspath name="ARGS_FILE"') == expectArgsFile
+
+		where:
+		javaVersion | expectArgsFile
+		null        | false // No metadata means pre Java 9
+		8           | false
+		17          | true
+		21          | true
+	}
+
+	def "write launch file removes a previously generated args file when it is unsupported"() {
+		given:
+		def project = mockJavaProject("root", null, 8)
+		def run = mockRunConfig(project, "client", "Minecraft Client", true, false)
+		def launchFile = project.file(".idea/runConfigurations/Minecraft_Client.xml").toPath()
+		Files.createDirectories(launchFile.parent)
+		Files.writeString(launchFile, rawRunConfigXml("Minecraft Client", "root.main", "\$PROJECT_DIR\$/run", "-Duser.custom=true"), StandardCharsets.UTF_8)
+		def config = IdeaSyncTask.getRunConfigs(project, [run])[0]
+
+		expect:
+		Files.readString(launchFile, StandardCharsets.UTF_8).contains('<shortenClasspath name="ARGS_FILE"')
+
+		when:
+		config.writeLaunchFile()
+
+		then:
+		def writtenXml = Files.readString(launchFile, StandardCharsets.UTF_8)
+		!writtenXml.contains("shortenClasspath")
+		writtenXml.contains('value="-Duser.custom=true"')
+	}
+
+	def "write launch file keeps other shorten classpath modes when args file is unsupported"() {
+		given:
+		def project = mockJavaProject("root", null, 8)
+		def run = mockRunConfig(project, "client", "Minecraft Client", true, false)
+		def launchFile = project.file(".idea/runConfigurations/Minecraft_Client.xml").toPath()
+		Files.createDirectories(launchFile.parent)
+		Files.writeString(launchFile, rawRunConfigXml("Minecraft Client", "root.main", "\$PROJECT_DIR\$/run", "").replace('name="ARGS_FILE"', 'name="MANIFEST"'), StandardCharsets.UTF_8)
+		def config = IdeaSyncTask.getRunConfigs(project, [run])[0]
+
+		when:
+		config.writeLaunchFile()
+
+		then:
+		Files.readString(launchFile, StandardCharsets.UTF_8).contains('<shortenClasspath name="MANIFEST"')
 	}
 
 	def "runtime files and Mixin agent do not affect IDE JVM arguments"() {
@@ -230,14 +307,21 @@ class IdeaSyncTaskTest extends Specification {
 		dummyConfig = dummyConfig.replace("%RUN_DIRECTORY%", "\$PROJECT_DIR\$/.run")
 		dummyConfig = dummyConfig.replace("%PROGRAM_ARGS%", Arguments.join([]).replaceAll("\"", "&quot;"))
 		dummyConfig = dummyConfig.replace("%VM_ARGS%", Arguments.join([]).replaceAll("\"", "&quot;"))
+		dummyConfig = dummyConfig.replace("%IDEA_SHORTEN_CLASSPATH%", '<shortenClasspath name="ARGS_FILE" />')
 		dummyConfig = dummyConfig.replace("%IDEA_FOLDER_NAME%", "")
 
 		return dummyConfig
 	}
 
-	private static Project mockJavaProject(String name, Project parent = null) {
+	private static Project mockJavaProject(String name, Project parent = null, Integer javaMajorVersion = 21) {
 		def project = parent == null ? GradleTestUtil.mockProject(name) : GradleTestUtil.mockProject(name, parent)
 		project.pluginManager.apply(JavaPlugin)
+
+		def versionMeta = Mockito.mock(MinecraftVersionMeta)
+		Mockito.when(versionMeta.javaVersion()).thenReturn(javaMajorVersion == null ? null : new MinecraftVersionMeta.JavaVersion("java-runtime", javaMajorVersion))
+		def minecraftProvider = Mockito.mock(MinecraftProvider)
+		Mockito.when(minecraftProvider.getVersionInfo()).thenReturn(versionMeta)
+		Mockito.when(LoomGradleExtension.get(project).getMinecraftProvider()).thenReturn(minecraftProvider)
 		return project
 	}
 

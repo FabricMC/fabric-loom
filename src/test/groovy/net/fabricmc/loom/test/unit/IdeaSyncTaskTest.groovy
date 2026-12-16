@@ -30,6 +30,7 @@ import java.nio.file.Files
 import org.gradle.api.Project
 import org.gradle.api.plugins.JavaPlugin
 import org.intellij.lang.annotations.Language
+import spock.lang.IgnoreIf
 import spock.lang.Specification
 
 import net.fabricmc.loom.configuration.ide.DefaultRunConfigurationSettings
@@ -86,6 +87,112 @@ class IdeaSyncTaskTest extends Specification {
 		configs[0].launchFile.get().asFile == new File(project.rootDir, ".idea/runConfigurations/Minecraft_Client.xml")
 		configs[0].runConfigXml.get() == expectedGradleRunConfigXml("Minecraft Client", ":runClient")
 		project.file("run").directory
+	}
+
+	def "get run configs uses relative gradle root when IntelliJ project is an enclosing directory"() {
+		given:
+		def intellijProject = Files.createTempDirectory("loom-idea-sync-").toFile().canonicalFile
+		def gradleRoot = new File(intellijProject, "mod")
+		gradleRoot.mkdirs()
+		def intellijDotIdea = new File(intellijProject, ".idea")
+		intellijDotIdea.mkdirs()
+		Files.writeString(new File(intellijDotIdea, "workspace.xml").toPath(), "<project version=\"4\"/>")
+		def project = mockJavaProjectAt(gradleRoot)
+		def run = mockRunConfig(project, "client", "Minecraft Client", true, true)
+
+		when:
+		def configs = IdeaSyncTask.getRunConfigs(project, [run])
+
+		then:
+		configs.size() == 1
+		configs[0].launchFile.get().asFile == new File(gradleRoot, ".idea/runConfigurations/Minecraft_Client.xml")
+		configs[0].runConfigXml.get() == expectedGradleRunConfigXml("Minecraft Client", ":runClient", "\$PROJECT_DIR\$/mod")
+	}
+
+	@IgnoreIf({
+		os.windows
+	}) // Creating symlinks requires elevated privileges on Windows.
+	def "get run configs uses relative gradle root when enclosing project links to the generated run configurations"() {
+		given:
+		def intellijProject = Files.createTempDirectory("loom-idea-sync-").toFile().canonicalFile
+		def gradleRoot = new File(intellijProject, "mod")
+		gradleRoot.mkdirs()
+		def intellijDotIdea = new File(intellijProject, ".idea")
+		intellijDotIdea.mkdirs()
+		Files.createSymbolicLink(new File(intellijDotIdea, "runConfigurations").toPath(), new File(gradleRoot, ".idea/runConfigurations").toPath())
+		def project = mockJavaProjectAt(gradleRoot)
+		def run = mockRunConfig(project, "client", "Minecraft Client", true, true)
+
+		when:
+		def configs = IdeaSyncTask.getRunConfigs(project, [run])
+
+		then:
+		configs.size() == 1
+		configs[0].runConfigXml.get() == expectedGradleRunConfigXml("Minecraft Client", ":runClient", "\$PROJECT_DIR\$/mod")
+	}
+
+	def "get run configs keeps PROJECT_DIR when the gradle root is the IntelliJ project"() {
+		given:
+		def intellijProject = Files.createTempDirectory("loom-idea-sync-").toFile().canonicalFile
+		def gradleRoot = new File(intellijProject, "mod")
+		gradleRoot.mkdirs()
+		def gradleDotIdea = new File(gradleRoot, ".idea")
+		gradleDotIdea.mkdirs()
+		Files.writeString(new File(gradleDotIdea, "misc.xml").toPath(), "<project version=\"4\"/>")
+		// An enclosing project may also look like an IntelliJ project, but the Gradle root's own
+		// .idea directory means the existing $PROJECT_DIR$ value is correct.
+		def enclosingDotIdea = new File(intellijProject, ".idea")
+		enclosingDotIdea.mkdirs()
+		Files.writeString(new File(enclosingDotIdea, "workspace.xml").toPath(), "<project version=\"4\"/>")
+		def project = mockJavaProjectAt(gradleRoot)
+		def run = mockRunConfig(project, "client", "Minecraft Client", true, true)
+
+		when:
+		def configs = IdeaSyncTask.getRunConfigs(project, [run])
+
+		then:
+		configs.size() == 1
+		configs[0].runConfigXml.get() == expectedGradleRunConfigXml("Minecraft Client", ":runClient")
+	}
+
+	def "get run configs use gradle root for a subproject in a nested IntelliJ project"() {
+		given:
+		def intellijProject = Files.createTempDirectory("loom-idea-sync-").toFile().canonicalFile
+		def gradleRoot = new File(intellijProject, "mod")
+		gradleRoot.mkdirs()
+		def intellijDotIdea = new File(intellijProject, ".idea")
+		intellijDotIdea.mkdirs()
+		Files.writeString(new File(intellijDotIdea, "misc.xml").toPath(), "<project version=\"4\"/>")
+		def project = mockJavaProjectAt(gradleRoot)
+		def subproject = mockJavaProject("sub", project)
+		def run = mockRunConfig(subproject, "client", "Minecraft Client", true, true)
+
+		when:
+		def configs = IdeaSyncTask.getRunConfigs(subproject, [run])
+
+		then:
+		configs.size() == 1
+		configs[0].launchFile.get().asFile == new File(gradleRoot, ".idea/runConfigurations/Minecraft_Client___sub__sub.xml")
+		configs[0].runConfigXml.get() == expectedGradleRunConfigXml("Minecraft Client (:sub)", ":sub:runClient", "\$PROJECT_DIR\$/mod")
+	}
+
+	def "get run configs escapes the external project path in XML"() {
+		given:
+		def intellijProject = Files.createTempDirectory("loom-idea-sync-").toFile().canonicalFile
+		def gradleRoot = new File(intellijProject, "mod & test")
+		gradleRoot.mkdirs()
+		def intellijDotIdea = new File(intellijProject, ".idea")
+		intellijDotIdea.mkdirs()
+		Files.writeString(new File(intellijDotIdea, "workspace.xml").toPath(), "<project version=\"4\"/>")
+		def project = mockJavaProjectAt(gradleRoot)
+		def run = mockRunConfig(project, "client", "Minecraft Client", true, true)
+
+		when:
+		def configs = IdeaSyncTask.getRunConfigs(project, [run])
+
+		then:
+		configs.size() == 1
+		configs[0].runConfigXml.get() == expectedGradleRunConfigXml("Minecraft Client", ":runClient", "\$PROJECT_DIR\$/mod &amp; test")
 	}
 
 	def "runtime files and Mixin agent do not affect IDE JVM arguments"() {
@@ -175,6 +282,27 @@ class IdeaSyncTaskTest extends Specification {
 		Files.readString(launchFile.parent.resolve("backups/Minecraft_Client.xml.1.backup"), StandardCharsets.UTF_8) == expectedGradleRunConfigXml("Minecraft Client", ":runClient")
 	}
 
+	def "write launch file preserves existing gradle run config user changes"() {
+		given:
+		def project = mockJavaProject("root")
+		def launchFile = project.file(".idea/runConfigurations/Minecraft_Client.xml").toPath()
+		Files.createDirectories(launchFile.parent)
+		def existingXml = expectedGradleRunConfigXml("Minecraft Client", ":runClient", "\$PROJECT_DIR\$/custom")
+		Files.writeString(launchFile, existingXml, StandardCharsets.UTF_8)
+
+		def config = project.objects.newInstance(IdeaSyncTask.IntellijRunConfig)
+		config.runConfigXml.set(expectedGradleRunConfigXml("Minecraft Client", ":runClient", "\$PROJECT_DIR\$/mod"))
+		config.runConfigType.set(IntellijRunConfigWriter.GRADLE_TASK_TYPE)
+		config.launchFile.set(launchFile.toFile())
+
+		when:
+		config.writeLaunchFile()
+
+		then:
+		Files.readString(launchFile, StandardCharsets.UTF_8) == existingXml
+		Files.notExists(launchFile.parent.resolve("backups/Minecraft_Client.xml.backup"))
+	}
+
 	def "write launch file does not overwrite matching application config when other inputs change"() {
 		given:
 		def project = mockJavaProject("root")
@@ -241,6 +369,12 @@ class IdeaSyncTaskTest extends Specification {
 		return project
 	}
 
+	private static Project mockJavaProjectAt(File projectDir) {
+		def project = GradleTestUtil.mockProject(projectDir.name, projectDir)
+		project.pluginManager.apply(JavaPlugin)
+		return project
+	}
+
 	private static RunConfigurationInternal mockRunConfig(Project project, String name, String displayName, boolean generateRunConfig, boolean preferGradleTask) {
 		def run = project.objects.newInstance(RunConfigurationInternal.class, name)
 		run.isFinalised.set(true)
@@ -294,13 +428,13 @@ class IdeaSyncTaskTest extends Specification {
 """
 	}
 
-	private static String expectedGradleRunConfigXml(String displayName, String taskName) {
+	private static String expectedGradleRunConfigXml(String displayName, String taskName, String externalProjectPath = "\$PROJECT_DIR\$") {
 		return """\
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="${displayName}" type="GradleRunConfiguration" factoryName="Gradle" >
     <ExternalSystemSettings>
       <option name="executionName" />
-      <option name="externalProjectPath" value="\$PROJECT_DIR\$" />
+      <option name="externalProjectPath" value="${externalProjectPath}" />
       <option name="externalSystemIdString" value="GRADLE" />
       <option name="scriptParameters" value="" />
       <option name="taskDescriptions">

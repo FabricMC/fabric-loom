@@ -81,6 +81,13 @@ class GradleTestUtil {
 		return realProject
 	}
 
+	static Project mockProject(String name, File projectDir) {
+		def extension = mockLoomGradleExtension()
+		def realProject = ProjectBuilder.builder().withName(name).withProjectDir(projectDir).build()
+		realProject.extensions.add("loom", extension)
+		return realProject
+	}
+
 	static LoomGradleExtension mockLoomGradleExtension() {
 		def mock = mock(LoomGradleExtension.class)
 		def loomFiles = mockLoomFiles()

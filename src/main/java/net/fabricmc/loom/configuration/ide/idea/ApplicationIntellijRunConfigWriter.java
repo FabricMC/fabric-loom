@@ -42,10 +42,12 @@ import net.fabricmc.loom.util.gradle.SourceSetReference;
 
 public final class ApplicationIntellijRunConfigWriter extends AbstractIntellijRunConfigWriter {
 	private final List<String> excludedLibraryPaths;
+	private final boolean useArgFile;
 
-	public ApplicationIntellijRunConfigWriter(RunConfiguration run, Project project, List<String> excludedLibraryPaths) {
+	public ApplicationIntellijRunConfigWriter(RunConfiguration run, Project project, List<String> excludedLibraryPaths, boolean useArgFile) {
 		super(run, project);
 		this.excludedLibraryPaths = excludedLibraryPaths;
+		this.useArgFile = useArgFile;
 	}
 
 	@Override
@@ -67,6 +69,8 @@ public final class ApplicationIntellijRunConfigWriter extends AbstractIntellijRu
 				.replace("%PROGRAM_ARGS%", Arguments.join(run.getProgramArguments().get()).replace("\"", "&quot;"))
 				.replace("%VM_ARGS%", Arguments.join(run.getJvmArguments().get()).replace("\"", "&quot;"))
 				.replace("%IDEA_ENV_VARS%", RunConfigUtils.formatEnvVars(run, "<env name=\"%s\" value=\"%s\"/>"))
+				// IntelliJ fails to launch with an args file on Java 8, or when the paths are not ASCII.
+				.replace("%IDEA_SHORTEN_CLASSPATH%", useArgFile ? "<shortenClasspath name=\"ARGS_FILE\" />" : "")
 				.replace("%IDEA_FOLDER_NAME%", folderName == null ? "" : "folderName=\"" + XmlUtil.escapeXml(folderName) + "\"")
 				.replaceAll("(?m)^[ \\t]+$", "");
 

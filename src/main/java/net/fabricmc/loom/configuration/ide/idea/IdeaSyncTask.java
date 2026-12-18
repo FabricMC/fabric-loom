@@ -28,6 +28,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.nio.charset.CharsetEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -61,10 +62,12 @@ import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 import org.xml.sax.InputSource;
 
+import net.fabricmc.loom.LoomGradleExtension;
 import net.fabricmc.loom.api.RunConfiguration;
 import net.fabricmc.loom.configuration.ide.DefaultRunConfigurationSettings;
 import net.fabricmc.loom.configuration.ide.RunConfigUtils;
 import net.fabricmc.loom.configuration.ide.RuntimeLibraries;
+import net.fabricmc.loom.configuration.providers.minecraft.MinecraftVersionMeta;
 import net.fabricmc.loom.task.AbstractLoomTask;
 import net.fabricmc.loom.util.Constants;
 
@@ -127,7 +130,27 @@ public abstract class IdeaSyncTask extends AbstractLoomTask {
 			return new GradleTaskIntellijRunConfigWriter(run, project);
 		}
 
-		return new ApplicationIntellijRunConfigWriter(run, project, RuntimeLibraries.getExcludedLibraryPaths(project, run));
+		return new ApplicationIntellijRunConfigWriter(run, project, RuntimeLibraries.getExcludedLibraryPaths(project, run), canUseArgFile(project));
+	}
+
+	/**
+	 * Heuristic mirroring {@code AbstractRunTask.canUseArgFile}. The Java version is read from the Minecraft
+	 * version metadata (as {@link DefaultRunConfigurationSettings} does), as the JVM IntelliJ will use is not known.
+	 * Versions without Java version metadata are assumed to be Java 8.
+	 */
+	private static boolean canUseArgFile(Project project) {
+		CharsetEncoder asciiEncoder = StandardCharsets.US_ASCII.newEncoder();
+
+		if (!asciiEncoder.canEncode(project.getProjectDir().getAbsolutePath())
+				|| !asciiEncoder.canEncode(project.getGradle().getGradleUserHomeDir().getAbsolutePath())) {
+			return false;
+		}
+
+		MinecraftVersionMeta.JavaVersion javaVersion = LoomGradleExtension.get(project).getMinecraftProvider().getVersionInfo().javaVersion();
+		int javaMajorVersion = javaVersion != null ? javaVersion.majorVersion() : 8;
+
+		// @-files were added for java (not javac) in Java 9, see https://bugs.openjdk.org/browse/JDK-8027634
+		return javaMajorVersion >= 9;
 	}
 
 	public interface IntellijRunConfig {
@@ -250,6 +273,7 @@ public abstract class IdeaSyncTask extends AbstractLoomTask {
 		final NodeList sourceClasspathModificationsList = sourceConfiguration.getElementsByTagName("classpathModifications");
 
 		removeClasspathModifications(inputConfiguration);
+		removeUnsupportedArgsFile(inputConfiguration, sourceConfiguration);
 
 		if (sourceClasspathModificationsList.getLength() > 0) {
 			inputConfiguration.appendChild(inputDocument.importNode(sourceClasspathModificationsList.item(0), true));
@@ -269,6 +293,26 @@ public abstract class IdeaSyncTask extends AbstractLoomTask {
 
 		for (int i = classpathModificationsList.getLength() - 1; i >= 0; i--) {
 			configuration.removeChild(classpathModificationsList.item(i));
+		}
+	}
+
+	/**
+	 * If the generated config does not shorten the classpath with an args file (unsupported on this setup),
+	 * drop a previously generated ARGS_FILE setting from the existing file so it can launch. Other modes are kept.
+	 */
+	private static void removeUnsupportedArgsFile(Element input, Element source) {
+		if (source.getElementsByTagName("shortenClasspath").getLength() > 0) {
+			return;
+		}
+
+		final NodeList shortenList = input.getElementsByTagName("shortenClasspath");
+
+		for (int i = shortenList.getLength() - 1; i >= 0; i--) {
+			final Element shorten = (Element) shortenList.item(i);
+
+			if ("ARGS_FILE".equals(shorten.getAttribute("name"))) {
+				shorten.getParentNode().removeChild(shorten);
+			}
 		}
 	}
 

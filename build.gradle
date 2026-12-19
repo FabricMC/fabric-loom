@@ -47,6 +47,19 @@ if (libs.versions.kotlin.get() != kotlinVersion) {
 	throw new IllegalStateException("Requires Kotlin version: ${kotlinVersion}")
 }
 
+def runtimeCatalog = versionCatalogs.named('runtimeLibs')
+def runtimeConfigurations = [
+	configurations.runtimeClasspath
+]
+
+for (def alias in runtimeCatalog.libraryAliases - ['renderdoc', 'enigma.swing']) {
+	def configuration = configurations.create("runtimeLibrary.${alias}") {
+		canBeConsumed = false
+	}
+	dependencies.add(configuration.name, runtimeCatalog.findLibrary(alias).get())
+	runtimeConfigurations.add(configuration)
+}
+
 repositories {
 	maven {
 		name = 'Fabric'
@@ -54,6 +67,9 @@ repositories {
 	}
 	mavenCentral {
 		url = 'https://maven-central-eu.storage-download.googleapis.com/maven2/'
+		content {
+			notForConfigurations(*runtimeConfigurations.name)
+		}
 	}
 }
 
@@ -175,6 +191,18 @@ dependencies {
 		transitive = false
 	}
 }
+
+tasks.register('checkRuntimeDependencies') {
+	group = 'verification'
+	description = 'Checks that Loom runtime dependencies are available from Fabric Maven.'
+	inputs.files(runtimeConfigurations)
+
+	doLast {
+		logger.info("Verified ${inputs.files.files.size()} runtime files")
+	}
+}
+
+check.dependsOn checkRuntimeDependencies
 
 // gradleApi() includes Gradle's bundled Groovy, which must not mix with the test version.
 def bundledGroovy = configurations.detachedConfiguration(dependencies.localGroovy())

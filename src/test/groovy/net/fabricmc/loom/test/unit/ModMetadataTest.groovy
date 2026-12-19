@@ -26,6 +26,7 @@ package net.fabricmc.loom.test.unit
 
 import java.nio.file.Path
 
+import org.gradle.api.artifacts.DependencyResolutionListener
 import org.gradle.api.attributes.Attribute
 import org.gradle.testfixtures.ProjectBuilder
 import spock.lang.Specification
@@ -123,7 +124,7 @@ class ModMetadataTest extends Specification {
 		project.configurations.getByName("loomSourceModMetadata").outgoing.artifacts.empty
 	}
 
-	def "metadata resolution accepts dependencies with #selection"() {
+	def "metadata discovery skips external dependencies with #selection"() {
 		given:
 		def project = ProjectBuilder.builder().withProjectDir(projectDir.toFile()).build()
 		def configuration = project.configurations.create("dependencies")
@@ -147,9 +148,15 @@ class ModMetadataTest extends Specification {
 
 		configuration.dependencies.add(dependency)
 		def resolver = new ModMetadataResolver(project)
+		def listener = Mock(DependencyResolutionListener)
+		project.gradle.addListener(listener)
 
-		expect:
-		resolver.resolve(configuration).empty
+		when:
+		def mods = resolver.resolve(configuration)
+
+		then:
+		0 * listener.beforeResolve(_)
+		mods.empty
 		dependency.targetConfiguration == (selection == "target configuration" ? "namedElements" : null)
 
 		where:

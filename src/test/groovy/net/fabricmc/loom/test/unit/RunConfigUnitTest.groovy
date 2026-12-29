@@ -44,6 +44,36 @@ class RunConfigUnitTest extends Specification {
 		args == '-Dfabric.test=123 "-Dfabric.test=abc 123"'
 	}
 
+	def "split arguments from #input"() {
+		expect:
+		Arguments.split(input) == expected
+
+		where:
+		input | expected
+		'' | []
+		'  one   two  ' | ['one', 'two']
+		'one\ttwo' | ['one\ttwo']
+		'-Dname="two words" -Xmx2G' | ['-Dname=two words', '-Xmx2G']
+		"before' two words 'after" | ['before two words after']
+		'"it\'s"' | ["it's"]
+		"'' \"\"" | ['', '']
+		'"C:\\Program Files\\Java"' | ['C:\\Program Files\\Java']
+	}
+
+	def "reject unclosed quotes in #input"() {
+		when:
+		Arguments.split(input)
+
+		then:
+		thrown(IllegalArgumentException)
+
+		where:
+		input << [
+			'-Dname="two words',
+			"one 'two"
+		]
+	}
+
 	def "server with gui removes nogui argument"() {
 		given:
 		def project = ProjectBuilder.builder().build()

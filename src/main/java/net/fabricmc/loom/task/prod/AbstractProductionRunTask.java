@@ -48,6 +48,7 @@ import org.gradle.api.tasks.Nested;
 import org.gradle.api.tasks.OutputDirectory;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.api.tasks.UntrackedTask;
+import org.gradle.api.tasks.options.Option;
 import org.gradle.jvm.toolchain.JavaLauncher;
 import org.gradle.jvm.toolchain.JavaToolchainService;
 import org.gradle.jvm.toolchain.JavaToolchainSpec;
@@ -61,6 +62,7 @@ import org.slf4j.LoggerFactory;
 import net.fabricmc.loom.configuration.InstallerData;
 import net.fabricmc.loom.task.AbstractLoomTask;
 import net.fabricmc.loom.task.RemapTaskConfiguration;
+import net.fabricmc.loom.util.Arguments;
 import net.fabricmc.loom.util.Constants;
 
 /**
@@ -139,6 +141,16 @@ public abstract sealed class AbstractProductionRunTask extends AbstractLoomTask 
 		}
 
 		getMods().from(getProject().getConfigurations().named(Constants.Configurations.PRODUCTION_RUNTIME_MODS));
+	}
+
+	@Option(option = "add-jvm-args", description = "Additional JVM arguments passed to the game")
+	public void addJvmArgs(String args) {
+		getJvmArgs().addAll(Arguments.split(args));
+	}
+
+	@Option(option = "add-args", description = "Additional program arguments passed to the game")
+	public void addArgs(String args) {
+		getProgramArgs().addAll(Arguments.split(args));
 	}
 
 	@TaskAction

@@ -74,6 +74,7 @@ import net.fabricmc.loom.task.launch.auth.MicrosoftAccountStore;
 import net.fabricmc.loom.task.launch.auth.MicrosoftGameAuthentication;
 import net.fabricmc.loom.task.launch.auth.MinecraftAccessTokenProviderImpl;
 import net.fabricmc.loom.task.prod.TracyCapture;
+import net.fabricmc.loom.util.Arguments;
 import net.fabricmc.loom.util.Constants;
 import net.fabricmc.loom.util.Platform;
 import net.fabricmc.loom.util.XVFBExistsValueSource;
@@ -189,6 +190,17 @@ public abstract class AbstractRunTask extends JavaExec {
 		File buildCache = LoomGradleExtension.get(getProject()).getFiles().getProjectBuildCache();
 		File argFile = new File(buildCache, "argFiles/" + getName());
 		getArgFilePath().set(argFile.getAbsolutePath());
+	}
+
+	@Option(option = "add-jvm-args", description = "Additional JVM arguments passed to the game")
+	public void addJvmArgs(String args) {
+		getInternalJvmArgs().addAll(Arguments.split(args));
+	}
+
+	@Option(option = "add-args", description = "Additional program arguments passed to the game")
+	public void addArgs(String args) {
+		List<String> arguments = Arguments.split(args);
+		getArgumentProviders().add(() -> arguments);
 	}
 
 	private boolean canUseArgFile() {

@@ -27,12 +27,13 @@ package net.fabricmc.loom.decompilers.cache;
 import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.io.StringWriter;
 import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -69,39 +70,24 @@ public record CachedData(String className, String sources, ClassLineNumbers.@Nul
 		}
 	}
 
-	public void write(FileChannel fileChannel) {
-		try (var c = new RiffChunk(HEADER_ID, fileChannel)) {
-			writeClassname(fileChannel);
-			writeSource(fileChannel);
+	public void write(OutputStream outputStream) throws IOException {
+		var chunks = new ByteArrayOutputStream();
+		writeChunk(chunks, NAME_ID, className.getBytes(StandardCharsets.UTF_8));
+		writeChunk(chunks, SOURCES_ID, sources.getBytes(StandardCharsets.UTF_8));
 
-			if (lineNumbers != null) {
-				writeLineNumbers(fileChannel);
-			}
-		} catch (IOException e) {
-			throw new RuntimeException("Failed to write cached data", e);
-		}
-	}
-
-	private void writeClassname(FileChannel fileChannel) throws IOException {
-		try (var c = new RiffChunk(NAME_ID, fileChannel)) {
-			fileChannel.write(ByteBuffer.wrap(className.getBytes(StandardCharsets.UTF_8)));
-		}
-	}
-
-	private void writeSource(FileChannel fileChannel) throws IOException {
-		try (var c = new RiffChunk(SOURCES_ID, fileChannel)) {
-			fileChannel.write(ByteBuffer.wrap(sources.getBytes(StandardCharsets.UTF_8)));
-		}
-	}
-
-	private void writeLineNumbers(FileChannel fileChannel) throws IOException {
-		Objects.requireNonNull(lineNumbers);
-
-		try (var c = new RiffChunk(LINE_NUMBERS_ID, fileChannel);
-				StringWriter stringWriter = new StringWriter()) {
+		if (lineNumbers != null) {
+			var stringWriter = new StringWriter();
 			lineNumbers.write(stringWriter);
-			fileChannel.write(ByteBuffer.wrap(stringWriter.toString().getBytes(StandardCharsets.UTF_8)));
+			writeChunk(chunks, LINE_NUMBERS_ID, stringWriter.toString().getBytes(StandardCharsets.UTF_8));
 		}
+
+		writeChunk(outputStream, HEADER_ID, chunks.toByteArray());
+	}
+
+	private static void writeChunk(OutputStream outputStream, String id, byte[] data) throws IOException {
+		outputStream.write(id.getBytes(StandardCharsets.US_ASCII));
+		outputStream.write(ByteBuffer.allocate(Integer.BYTES).putInt(data.length).array());
+		outputStream.write(data);
 	}
 
 	public static CachedData read(InputStream inputStream) throws IOException {
@@ -201,8 +187,8 @@ public record CachedData(String className, String sources, ClassLineNumbers.@Nul
 
 		@Override
 		public void write(CachedData entry, Path path) throws IOException {
-			try (FileChannel fileChannel = FileChannel.open(path, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
-				entry.write(fileChannel);
+			try (OutputStream outputStream = Files.newOutputStream(path, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+				entry.write(outputStream);
 			}
 		}
 	}

@@ -53,9 +53,9 @@ class CachedJarProcessorTest extends Specification {
 		"net/fabricmc/other/Test\$Dangling.class": newInnerClass("net/fabricmc/other/Test\$Dangling", "net/fabricmc/other/Test"),
 	]
 
-	static String ExampleHash = "abc123/db5c3a2d04e0c6ea03aef0d217517aa0233f9b8198753d3c96574fe5825a13c4"
-	static String TestHash = "abc123/62db36eda67a8bdb19626126176aa0fccc64a509ac808db166e9795caac5a784"
-	static String TestDanglingHash = "abc123/6659d90f0ac7ee783c8b44e51c08d4388477ef3fa998f1d6d4fc95f4adf628ca"
+	static String ExampleHash = "abc123/db/db5c3a2d04e0c6ea03aef0d217517aa0233f9b8198753d3c96574fe5825a13c4"
+	static String TestHash = "abc123/62/62db36eda67a8bdb19626126176aa0fccc64a509ac808db166e9795caac5a784"
+	static String TestDanglingHash = "abc123/66/6659d90f0ac7ee783c8b44e51c08d4388477ef3fa998f1d6d4fc95f4adf628ca"
 
 	static CachedData ExampleCachedData = new CachedData("net/fabricmc/Example", "Example sources", lineNumber("net/fabricmc/Example"))
 	static CachedData TestCachedData = new CachedData("net/fabricmc/other/Test", "Test sources", lineNumber("net/fabricmc/other/Test"))

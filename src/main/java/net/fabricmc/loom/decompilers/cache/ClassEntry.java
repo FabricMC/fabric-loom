@@ -27,6 +27,7 @@ package net.fabricmc.loom.decompilers.cache;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -92,7 +93,7 @@ public record ClassEntry(String name, List<String> innerClasses, List<String> su
 
 	private void copy(Path source, Path target) throws IOException {
 		LOGGER.debug("Copying class entry `{}` from `{}` to `{}`", name, source, target);
-		Files.copy(source, target);
+		Files.write(target, Files.readAllBytes(source), StandardOpenOption.CREATE_NEW);
 	}
 
 	/**

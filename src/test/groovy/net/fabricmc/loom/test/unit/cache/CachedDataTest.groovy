@@ -24,10 +24,8 @@
 
 package net.fabricmc.loom.test.unit.cache
 
-import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardOpenOption
 
 import spock.lang.Specification
 import spock.lang.TempDir
@@ -47,8 +45,8 @@ class CachedDataTest extends Specification {
 		def path = testPath.resolve("cachedData.bin")
 		when:
 		// Write the cachedData to a file
-		try (def channel = FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.WRITE)) {
-			cachedData.write(channel)
+		try (def output = Files.newOutputStream(path)) {
+			cachedData.write(output)
 		}
 
 		// And read it back

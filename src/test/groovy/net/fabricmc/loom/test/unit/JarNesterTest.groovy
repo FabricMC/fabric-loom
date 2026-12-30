@@ -160,10 +160,19 @@ class JarNesterTest extends Specification {
 		then:
 		readEntryTimes(target) == [
 			["z.txt", existingTime],
-			["fabric.mod.json", constantTime],
+			[
+				"fabric.mod.json",
+				constantTime
+			],
 			["a.txt", existingTime],
-			["META-INF/jars/a-lib.jar", constantTime],
-			["META-INF/jars/b-lib.jar", constantTime]
+			[
+				"META-INF/jars/a-lib.jar",
+				constantTime
+			],
+			[
+				"META-INF/jars/b-lib.jar",
+				constantTime
+			]
 		]
 		new String(ZipUtils.unpack(target, "fabric.mod.json"), StandardCharsets.UTF_8) == '{"schemaVersion":1,"id":"mod","version":"1.0","jars":[{"file":"META-INF/jars/a-lib.jar"},{"file":"META-INF/jars/b-lib.jar"}]}'
 	}
@@ -264,7 +273,9 @@ class JarNesterTest extends Specification {
 
 	private static List<List<Object>> readEntryTimes(Path jar) {
 		return new ZipFile(jar.toFile()).withCloseable { zip ->
-			Collections.list(zip.entries()).collect { entry -> [entry.name, entry.timeLocal] }
+			Collections.list(zip.entries()).collect { entry ->
+				[entry.name, entry.timeLocal]
+			}
 		}
 	}
 

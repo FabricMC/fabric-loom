@@ -110,6 +110,12 @@ public class ZipUtils {
 	}
 
 	public static byte[] unpack(Path zip, String path) throws IOException {
+		if (FileSystemUtil.isJarFileSystemOpen(zip)) {
+			try (FileSystemUtil.Delegate fs = FileSystemUtil.getJarFileSystem(zip, false)) {
+				return fs.readAllBytes(path);
+			}
+		}
+
 		try (var zipFile = new ZipFile(zip.toFile())) {
 			ZipEntry entry = zipFile.getEntry(path.startsWith("/") ? path.substring(1) : path);
 

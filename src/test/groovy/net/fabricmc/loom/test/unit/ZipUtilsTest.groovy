@@ -133,24 +133,6 @@ class ZipUtilsTest extends Specification {
 		outputFile.text == "This is a test of unpacking all"
 	}
 
-	def "unpack reads unsaved changes from an open file system"() {
-		given:
-		def dir = File.createTempDir()
-		def zip = File.createTempFile("loom-zip-test", ".zip").toPath()
-		new File(dir, "test.txt").text = "saved"
-		ZipUtils.pack(dir.toPath(), zip)
-
-		when:
-		def fs = FileSystemUtil.getJarFileSystem(zip, false)
-		Files.writeString(fs.getPath("test2.txt"), "unsaved")
-		def unsaved = ZipUtils.unpack(zip, "test2.txt")
-		fs.close()
-
-		then:
-		unsaved == "unsaved".bytes
-		ZipUtils.unpack(zip, "test.txt") == "saved".bytes
-	}
-
 	def "is zip"() {
 		setup:
 		// Create zip

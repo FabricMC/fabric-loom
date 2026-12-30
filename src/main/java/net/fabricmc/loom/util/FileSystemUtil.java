@@ -129,14 +129,6 @@ public final class FileSystemUtil {
 		return new Delegate(FileSystemReference.open(uri, create), uri);
 	}
 
-	static boolean isJarFileSystemOpen(Path path) {
-		try {
-			return FileSystems.getFileSystem(toJarUri(path)).isOpen();
-		} catch (FileSystemNotFoundException e) {
-			return false;
-		}
-	}
-
 	private static URI toJarUri(Path path) {
 		URI uri = path.toUri();
 

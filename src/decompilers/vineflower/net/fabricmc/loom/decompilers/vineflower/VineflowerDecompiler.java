@@ -24,9 +24,12 @@
 
 package net.fabricmc.loom.decompilers.vineflower;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.jar.JarFile;
 
 import org.jetbrains.java.decompiler.main.Fernflower;
 import org.jetbrains.java.decompiler.main.extern.IFernflowerPreferences;
@@ -36,6 +39,18 @@ import net.fabricmc.fernflower.api.IFabricJavadocProvider;
 import net.fabricmc.loom.decompilers.LoomInternalDecompiler;
 
 public final class VineflowerDecompiler implements LoomInternalDecompiler {
+	private static final int DEFAULT_BATCH_SIZE = 1000;
+
+	private final int batchSize;
+
+	public VineflowerDecompiler() {
+		this(DEFAULT_BATCH_SIZE);
+	}
+
+	VineflowerDecompiler(int batchSize) {
+		this.batchSize = batchSize;
+	}
+
 	@Override
 	public void decompile(Context context) {
 		Path sourcesDestination = context.sourcesDestination();
@@ -65,10 +80,15 @@ public final class VineflowerDecompiler implements LoomInternalDecompiler {
 			ff.addLibrary(library.toFile());
 		}
 
-		ff.addSource(context.compiledJar().toFile());
+		String archiveName = context.compiledJar().getFileName().toString();
 
-		try {
+		try (var jar = new JarFile(context.compiledJar().toFile())) {
+			JarBatchSource.split(jar, archiveName, batchSize).forEach(ff::addSource);
+			saver.createArchive("", archiveName, jar.getManifest());
 			ff.decompileContext();
+			saver.closeArchive("", archiveName);
+		} catch (IOException e) {
+			throw new UncheckedIOException("Failed to decompile " + archiveName, e);
 		} finally {
 			ff.clearContext();
 		}

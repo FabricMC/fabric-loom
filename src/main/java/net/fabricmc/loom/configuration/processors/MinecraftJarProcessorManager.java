@@ -43,11 +43,11 @@ import org.slf4j.LoggerFactory;
 import net.fabricmc.loom.LoomGradleExtension;
 import net.fabricmc.loom.api.processor.MappingProcessorContext;
 import net.fabricmc.loom.api.processor.MinecraftJarProcessor;
-import net.fabricmc.loom.api.processor.ProcessorContext;
 import net.fabricmc.loom.api.processor.SpecContext;
 import net.fabricmc.loom.configuration.processors.speccontext.DeobfSpecContext;
 import net.fabricmc.loom.configuration.processors.speccontext.RemappedSpecContext;
 import net.fabricmc.loom.util.Checksum;
+import net.fabricmc.loom.util.LoomJfrEvents;
 import net.fabricmc.mappingio.tree.MemoryMappingTree;
 
 public final class MinecraftJarProcessorManager {
@@ -69,11 +69,22 @@ public final class MinecraftJarProcessorManager {
 		}
 
 		SpecContext specContext;
+		final var event = new LoomJfrEvents.ScanModDependencies();
+		event.begin();
 
-		if (extension.disableObfuscation()) {
-			specContext = DeobfSpecContext.create(project);
-		} else {
-			specContext = RemappedSpecContext.create(project);
+		try {
+			if (extension.disableObfuscation()) {
+				specContext = DeobfSpecContext.create(project);
+			} else {
+				specContext = RemappedSpecContext.create(project);
+			}
+		} finally {
+			event.end();
+
+			if (event.shouldCommit()) {
+				event.project = project.getPath();
+				event.commit();
+			}
 		}
 
 		return MinecraftJarProcessorManager.create(processors, specContext);
@@ -140,7 +151,7 @@ public final class MinecraftJarProcessorManager {
 		return false;
 	}
 
-	public void processJar(Path jar, ProcessorContext context) throws IOException {
+	public void processJar(Path jar, ProcessorContextImpl context) throws IOException {
 		for (ProcessorEntry<?> entry : jarProcessors) {
 			try {
 				entry.processJar(jar, context);
@@ -174,8 +185,22 @@ public final class MinecraftJarProcessorManager {
 			this((S) Objects.requireNonNull(spec), (MinecraftJarProcessor<S>) processor, (MinecraftJarProcessor.MappingsProcessor<S>) processor.processMappings());
 		}
 
-		private void processJar(Path jar, ProcessorContext context) throws IOException {
-			processor().processJar(jar, spec, context);
+		private void processJar(Path jar, ProcessorContextImpl context) throws IOException {
+			final var event = new LoomJfrEvents.ProcessMinecraftJar();
+			event.begin();
+
+			try {
+				processor().processJar(jar, spec, context);
+			} finally {
+				event.end();
+
+				if (event.shouldCommit()) {
+					event.project = context.configContext().project().getPath();
+					event.processor = name();
+					event.jar = jar.getFileName().toString();
+					event.commit();
+				}
+			}
 		}
 
 		private boolean processMappings(MemoryMappingTree mappings, MappingProcessorContext context) {

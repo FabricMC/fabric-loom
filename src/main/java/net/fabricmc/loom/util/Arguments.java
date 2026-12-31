@@ -24,9 +24,51 @@
 
 package net.fabricmc.loom.util;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public class Arguments {
+	public static List<String> split(String input) {
+		List<String> arguments = new ArrayList<>();
+		StringBuilder argument = new StringBuilder();
+		boolean started = false;
+
+		for (int i = 0; i < input.length(); i++) {
+			char c = input.charAt(i);
+
+			if (c == ' ') {
+				if (started) {
+					arguments.add(argument.toString());
+					argument.setLength(0);
+					started = false;
+				}
+
+				continue;
+			}
+
+			started = true;
+
+			if (c == '\'' || c == '"') {
+				int end = input.indexOf(c, i + 1);
+
+				if (end == -1) {
+					throw new IllegalArgumentException("Unclosed " + c + " at index " + i);
+				}
+
+				argument.append(input, i + 1, end);
+				i = end;
+			} else {
+				argument.append(c);
+			}
+		}
+
+		if (started) {
+			arguments.add(argument.toString());
+		}
+
+		return arguments;
+	}
+
 	public static String join(List<String> args) {
 		final var sb = new StringBuilder();
 		boolean first = true;

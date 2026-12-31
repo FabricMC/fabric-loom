@@ -72,13 +72,23 @@ class RunConfigTest extends Specification implements GradleProjectTestTrait {
 	def "Custom main class (gradle #version)"() {
 		setup:
 		def gradle = gradleProject(project: "runconfigs", sharedFiles: true, version: version)
+		gradle.buildGradle << '''
+			runCustomMain {
+				args "task"
+			}
+		'''
 
 		when:
-		def result = gradle.run(task: 'runCustomMain')
+		def result = gradle.run(task: 'runCustomMain', args: [
+			'--add-jvm-args=-Dgreeting=hello -Dname="custom main"',
+			'--add-args=extra "two words"'
+		])
 
 		then:
 		result.task(':runCustomMain').outcome == SUCCESS
 		result.output.contains('hello custom main')
+		result.output.contains('This contains a space')
+		result.output.contains('task, nogui, extra, two words')
 
 		where:
 		version << STANDARD_TEST_VERSIONS

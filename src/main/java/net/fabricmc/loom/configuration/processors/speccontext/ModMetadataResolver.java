@@ -27,6 +27,7 @@ package net.fabricmc.loom.configuration.processors.speccontext;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,10 +35,14 @@ import java.util.Set;
 
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
+import org.gradle.api.artifacts.ExternalDependency;
 import org.gradle.api.artifacts.ModuleDependency;
+import org.gradle.api.artifacts.ModuleIdentifier;
 import org.gradle.api.artifacts.ResolvedArtifact;
 import org.gradle.api.artifacts.component.ComponentIdentifier;
+import org.gradle.api.artifacts.component.ModuleComponentSelector;
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier;
+import org.gradle.api.artifacts.result.ResolvedDependencyResult;
 import org.gradle.api.attributes.Usage;
 
 import net.fabricmc.loom.util.fmj.FabricModJson;
@@ -64,7 +69,13 @@ public final class ModMetadataResolver {
 		metadataConfiguration.setTransitive(false);
 		metadataConfiguration.attributes(attributes -> attributes.attribute(Usage.USAGE_ATTRIBUTE, project.getObjects().named(Usage.class, ModMetadata.USAGE)));
 
+		Set<ModuleIdentifier> substitutedProjects = getSubstitutedProjects(source);
+
 		for (ModuleDependency dependency : source.getAllDependencies().withType(ModuleDependency.class)) {
+			if (dependency instanceof ExternalDependency external && !substitutedProjects.contains(external.getModule())) {
+				continue;
+			}
+
 			ModuleDependency copy = dependency.copy();
 			copy.getArtifacts().clear();
 
@@ -75,7 +86,35 @@ public final class ModMetadataResolver {
 			metadataConfiguration.getDependencies().add(copy);
 		}
 
+		if (metadataConfiguration.getDependencies().isEmpty()) {
+			return Set.of();
+		}
+
 		return metadataConfiguration.getResolvedConfiguration().getLenientConfiguration().getArtifacts();
+	}
+
+	private Set<ModuleIdentifier> getSubstitutedProjects(Configuration source) {
+		if (project.getGradle().getIncludedBuilds().isEmpty()) {
+			return Set.of();
+		}
+
+		if (source.getState() == Configuration.State.UNRESOLVED) {
+			source = source.copyRecursive();
+			source.setTransitive(false);
+		}
+
+		Set<ModuleIdentifier> projects = new HashSet<>();
+		var root = source.getIncoming().getResolutionResult().getRootComponent().get();
+
+		for (var dependency : root.getDependencies()) {
+			if (dependency instanceof ResolvedDependencyResult resolved
+					&& resolved.getSelected().getId() instanceof ProjectComponentIdentifier
+					&& dependency.getRequested() instanceof ModuleComponentSelector module) {
+				projects.add(module.getModuleIdentifier());
+			}
+		}
+
+		return projects;
 	}
 
 	private List<FabricModJson> parseArtifacts(Set<ResolvedArtifact> artifacts) {

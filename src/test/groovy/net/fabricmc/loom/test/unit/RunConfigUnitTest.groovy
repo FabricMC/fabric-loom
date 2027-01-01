@@ -25,12 +25,19 @@
 package net.fabricmc.loom.test.unit
 
 import org.gradle.api.GradleException
+import org.gradle.api.tasks.Exec
 import org.gradle.testfixtures.ProjectBuilder
 import spock.lang.Specification
 
+import net.fabricmc.loom.LoomGradleExtension
+import net.fabricmc.loom.api.mappings.layered.MappingsNamespace
 import net.fabricmc.loom.configuration.ide.RunConfigSettings
 import net.fabricmc.loom.configuration.ide.RunConfigUtils
+import net.fabricmc.loom.extension.LoomFiles
+import net.fabricmc.loom.task.prod.ClientProductionRunTask
+import net.fabricmc.loom.task.prod.ServerProductionRunTask
 import net.fabricmc.loom.util.Arguments
+import net.fabricmc.loom.util.Platform
 
 class RunConfigUnitTest extends Specification {
 	def "escape arguments"() {
@@ -72,6 +79,39 @@ class RunConfigUnitTest extends Specification {
 			'-Dname="two words',
 			"one 'two"
 		]
+	}
+
+	def "production runs set stack shadow pages only by default on clients"() {
+		given:
+		def project = ProjectBuilder.builder().build()
+		project.pluginManager.apply("java")
+		project.configurations.create("productionRuntimeMods")
+		project.extensions.add("loom", Stub(LoomGradleExtension) {
+			dontRemapOutputs() >> true
+			getMinecraftVersion() >> project.provider { "26.3" }
+			getProductionNamespaceEnum() >> project.provider {
+				MappingsNamespace.OFFICIAL
+			}
+			getFiles() >> LoomFiles.create(project)
+		})
+		def task = project.tasks.register("production", taskType).get()
+		task.jvmArgs.add("-Dexample=true")
+		task.jvmArgs.addAll(configured)
+		def exec = project.tasks.register("capture", Exec).get()
+
+		when:
+		task.configureJvmArgs(exec)
+
+		then:
+		exec.args.contains("-Dexample=true")
+		exec.args.findAll { it.startsWith("-XX:StackShadowPages=") } == expected
+		exec.args.contains("-XstartOnFirstThread") == (taskType == ClientProductionRunTask && Platform.CURRENT.operatingSystem == Platform.OperatingSystem.MAC_OS)
+
+		where:
+		taskType | configured | expected
+		ClientProductionRunTask | [] | ["-XX:StackShadowPages=32"]
+		ClientProductionRunTask | ["-XX:StackShadowPages=64"] | ["-XX:StackShadowPages=64"]
+		ServerProductionRunTask | [] | []
 	}
 
 	def "server with gui removes nogui argument"() {

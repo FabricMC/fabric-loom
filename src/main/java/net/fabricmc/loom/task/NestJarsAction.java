@@ -35,6 +35,7 @@ import org.gradle.api.Task;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.file.RegularFileProperty;
+import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.jvm.tasks.Jar;
 import org.gradle.workers.WorkAction;
@@ -45,6 +46,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import net.fabricmc.loom.build.nesting.JarNester;
+import net.fabricmc.loom.util.LoomJfrEvents;
 
 /**
  * Configuration-cache-compatible action for nesting jars.
@@ -74,12 +76,14 @@ public abstract class NestJarsAction implements Action<Task>, Serializable {
 		workQueue.submit(NestAction.class, p -> {
 			p.getArchiveFile().set(jarTask.getArchiveFile());
 			p.getJars().setFrom(getJars());
+			p.getTaskPath().set(jarTask.getPath());
 		});
 	}
 
 	public interface NestJarsParameters extends WorkParameters {
 		RegularFileProperty getArchiveFile();
 		ConfigurableFileCollection getJars();
+		Property<String> getTaskPath();
 	}
 
 	public abstract static class NestAction implements WorkAction<NestJarsParameters> {
@@ -92,7 +96,15 @@ public abstract class NestJarsAction implements Action<Task>, Serializable {
 
 			// Nest all collected jars
 			if (!jars.isEmpty()) {
-				JarNester.nestJars(jars, jarFile);
+				final var scope = LoomJfrEvents.start(new LoomJfrEvents.NestJars(), event -> {
+					event.task = getParameters().getTaskPath().get();
+					event.jar = jarFile.getName();
+				});
+
+				try (scope) {
+					JarNester.nestJars(jars, jarFile);
+				}
+
 				LOGGER.info("Nested {} jar(s) into {}", jars.size(), jarFile.getName());
 			}
 		}

@@ -42,6 +42,7 @@ import org.gradle.jvm.tasks.Jar;
 
 import net.fabricmc.loom.task.service.JarManifestService;
 import net.fabricmc.loom.util.Constants;
+import net.fabricmc.loom.util.LoomJfrEvents;
 import net.fabricmc.loom.util.ZipReprocessorUtil;
 
 /**
@@ -69,8 +70,12 @@ public class ManifestModificationAction implements Action<Task>, Serializable {
 	public void execute(Task t) {
 		final Jar jarTask = (Jar) t;
 		final File jarFile = jarTask.getArchiveFile().get().getAsFile();
+		final var scope = LoomJfrEvents.start(new LoomJfrEvents.ModifyManifest(), event -> {
+			event.task = jarTask.getPath();
+			event.jar = jarFile.getName();
+		});
 
-		try {
+		try (scope) {
 			modifyManifest(jarFile);
 		} catch (IOException e) {
 			throw new UncheckedIOException("Failed to modify jar manifest for " + jarFile.getName(), e);

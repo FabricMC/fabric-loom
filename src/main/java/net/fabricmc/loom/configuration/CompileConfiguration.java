@@ -74,6 +74,7 @@ import net.fabricmc.loom.extension.MixinExtension;
 import net.fabricmc.loom.task.service.ClasspathGroupService;
 import net.fabricmc.loom.util.Checksum;
 import net.fabricmc.loom.util.ExceptionUtil;
+import net.fabricmc.loom.util.LoomJfrEvents;
 import net.fabricmc.loom.util.ProcessLock;
 import net.fabricmc.loom.util.ProcessLock.LockResult;
 import net.fabricmc.loom.util.gradle.GradleUtils;
@@ -117,41 +118,43 @@ public abstract class CompileConfiguration implements Runnable {
 			}
 
 			try {
-				final MinecraftMetadataProvider metadataProvider = MinecraftMetadataProvider.create(configContext);
-				extension.setMetadataProvider(metadataProvider);
-				final MinecraftProvider minecraftProvider;
-				final MappingConfigurationSetup mappingConfigurationSetup;
+				try (var _ = LoomJfrEvents.start(new LoomJfrEvents.ProvideMinecraft(), event -> event.project = getProject().getPath())) {
+					final MinecraftMetadataProvider metadataProvider = MinecraftMetadataProvider.create(configContext);
+					extension.setMetadataProvider(metadataProvider);
+					final MinecraftProvider minecraftProvider;
+					final MappingConfigurationSetup mappingConfigurationSetup;
 
-				// Version manifests are shared across Minecraft caches.
-				synchronized (MinecraftCacheLocks.getGlobalLock()) {
-					metadataProvider.getVersionMeta();
-					minecraftProvider = createMinecraftProvider(configContext, metadataProvider);
+					// Version manifests are shared across Minecraft caches.
+					synchronized (MinecraftCacheLocks.getGlobalLock()) {
+						metadataProvider.getVersionMeta();
+						minecraftProvider = createMinecraftProvider(configContext, metadataProvider);
+					}
+
+					final Object cacheLock = MinecraftCacheLocks.getCacheLock(minecraftProvider.workingDir().toPath());
+
+					synchronized (cacheLock) {
+						minecraftProvider.provide();
+					}
+
+					minecraftProvider.provideLibraries();
+
+					synchronized (cacheLock) {
+						mappingConfigurationSetup = provideMappings(configContext, minecraftProvider);
+					}
+
+					if (mappingConfigurationSetup != null) {
+						extension.setMappingConfiguration(mappingConfigurationSetup.mappingConfiguration());
+						mappingConfigurationSetup.mappingConfiguration().applyToProject(getProject(), mappingConfigurationSetup.dependencyInfo());
+					}
+
+					createMappedMinecraftProviders(configContext);
+					// Processor discovery can configure dependency projects, so it must run outside the cache lock.
+					registerGameProcessors(configContext);
+					final MinecraftJarProcessorManager minecraftJarProcessorManager = MinecraftJarProcessorManager.create(getProject());
+					createProcessedNamedMinecraftProvider(configContext, minecraftJarProcessorManager);
+
+					provideMappedMinecraft(configContext, cacheLock);
 				}
-
-				final Object cacheLock = MinecraftCacheLocks.getCacheLock(minecraftProvider.workingDir().toPath());
-
-				synchronized (cacheLock) {
-					minecraftProvider.provide();
-				}
-
-				minecraftProvider.provideLibraries();
-
-				synchronized (cacheLock) {
-					mappingConfigurationSetup = provideMappings(configContext, minecraftProvider);
-				}
-
-				if (mappingConfigurationSetup != null) {
-					extension.setMappingConfiguration(mappingConfigurationSetup.mappingConfiguration());
-					mappingConfigurationSetup.mappingConfiguration().applyToProject(getProject(), mappingConfigurationSetup.dependencyInfo());
-				}
-
-				createMappedMinecraftProviders(configContext);
-				// Processor discovery can configure dependency projects, so it must run outside the cache lock.
-				registerGameProcessors(configContext);
-				final MinecraftJarProcessorManager minecraftJarProcessorManager = MinecraftJarProcessorManager.create(getProject());
-				createProcessedNamedMinecraftProvider(configContext, minecraftJarProcessorManager);
-
-				provideMappedMinecraft(configContext, cacheLock);
 
 				var dependencyManager = new LoomDependencyManager(getProject(), serviceFactory, extension);
 				dependencyManager.handleDependencies();

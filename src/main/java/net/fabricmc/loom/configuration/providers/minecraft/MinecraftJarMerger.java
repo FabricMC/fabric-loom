@@ -152,13 +152,13 @@ public class MinecraftJarMerger implements AutoCloseable {
 				Files.createDirectories(outPath.getParent());
 			}
 
-			final byte[] data = entry.data();
+			byte[] data = entry.data();
 
-			if (data != null) {
-				Files.write(outPath, data, StandardOpenOption.CREATE_NEW);
-			} else {
-				Files.copy(entry.path, outPath);
+			if (data == null) {
+				data = Files.readAllBytes(entry.path);
 			}
+
+			Files.write(outPath, data, StandardOpenOption.CREATE_NEW);
 
 			Files.getFileAttributeView(outPath, BasicFileAttributeView.class)
 					.setTimes(
@@ -246,8 +246,14 @@ public class MinecraftJarMerger implements AutoCloseable {
 	private Entry mergeClass(String entry, Result result) {
 		byte[] data = result.entry().data();
 		Objects.requireNonNull(data, "Class data cannot be null");
+		boolean offsetParams = offsetSyntheticsParams && !entry.contains("/");
+
+		if (result.side() == null && !removeSnowmen && !offsetParams) {
+			return result.entry();
+		}
+
 		ClassReader reader = new ClassReader(data);
-		ClassWriter writer = new ClassWriter(0);
+		ClassWriter writer = new ClassWriter(reader, 0);
 		ClassVisitor visitor = writer;
 
 		if (result.side() != null) {
@@ -258,20 +264,15 @@ public class MinecraftJarMerger implements AutoCloseable {
 			visitor = new SnowmanClassVisitor(Constants.ASM_VERSION, visitor);
 		}
 
-		if (offsetSyntheticsParams && !entry.contains("/")) {
+		if (offsetParams) {
 			visitor = new SyntheticParameterClassVisitor(Constants.ASM_VERSION, visitor);
 		}
 
-		if (visitor != writer) {
-			reader.accept(visitor, 0);
-			data = writer.toByteArray();
-			return new Entry(result.entry().path, result.entry().metadata, data);
-		}
-
-		return result.entry();
+		reader.accept(visitor, 0);
+		return new Entry(result.entry().path, result.entry().metadata, writer.toByteArray());
 	}
 
-	// Data is null for non-class files, in this case the entry can be copied without uncompressing
+	// Data is null for non-class files, in this case the entry is read when it is added
 	public record Entry(Path path, BasicFileAttributes metadata, @Nullable Supplier<byte[]> dataSupplier) {
 		public Entry(Path path, BasicFileAttributes metadata, byte @Nullable [] data) {
 			this(path, metadata, () -> data);

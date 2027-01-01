@@ -66,10 +66,7 @@ public class JarNester {
 				Check.require(nestedJarPaths.putIfAbsent(nestedJarPath, file.toPath()) == null, "Cannot nest multiple jars at " + nestedJarPath);
 			}
 
-			ZipReprocessorUtil.appendZipEntries(modJar.toPath(), nestedJarPaths);
-			nestedJarPaths.keySet().forEach(path -> LOGGER.debug("Nested {} into {}", path, modJar.getName()));
-
-			ZipReprocessorUtil.transformZipEntry(modJar.toPath(), "fabric.mod.json", bytes -> {
+			ZipReprocessorUtil.transformAndAppendZipEntries(modJar.toPath(), "fabric.mod.json", bytes -> {
 				JsonObject json = GSON.fromJson(new String(bytes), JsonObject.class);
 				JsonArray nestedJars = json.has("jars") ? json.getAsJsonArray("jars") : new JsonArray();
 
@@ -82,7 +79,9 @@ public class JarNester {
 
 				json.add("jars", nestedJars);
 				return GSON.toJson(json).getBytes();
-			});
+			}, nestedJarPaths);
+
+			nestedJarPaths.keySet().forEach(path -> LOGGER.debug("Nested {} into {}", path, modJar.getName()));
 		} catch (IOException e) {
 			throw new java.io.UncheckedIOException("Failed to nest jars into " + modJar.getName(), e);
 		}

@@ -24,8 +24,13 @@
 
 package net.fabricmc.loom.test.unit
 
+import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.LocalDateTime
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 
 import com.google.gson.Gson
 import com.google.gson.JsonObject
@@ -127,6 +132,51 @@ class JarNesterTest extends Specification {
 		])
 	}
 
+	def "nesting keeps the entry order and time stamps"() {
+		given:
+		def existingTime = LocalDateTime.of(2001, 2, 3, 4, 5, 6)
+		def constantTime = LocalDateTime.of(1980, 1, 1, 0, 0, 0)
+		def target = dir.resolve("mod.jar")
+		def entries = [
+			"z.txt": "z",
+			"fabric.mod.json": '{"schemaVersion":1,"id":"mod","version":"1.0"}',
+			"a.txt": "a"
+		]
+		new ZipOutputStream(Files.newOutputStream(target)).withCloseable { zip ->
+			entries.each { name, content ->
+				def entry = new ZipEntry(name)
+				entry.setTimeLocal(existingTime)
+				zip.putNextEntry(entry)
+				zip.write(content.getBytes(StandardCharsets.UTF_8))
+				zip.closeEntry()
+			}
+		}
+		def libB = makeModJar("b-lib.jar", '{"schemaVersion":1,"id":"b-lib","version":"1.0"}')
+		def libA = makeModJar("a-lib.jar", '{"schemaVersion":1,"id":"a-lib","version":"1.0"}')
+
+		when:
+		JarNester.nestJars([libB.toFile(), libA.toFile()], target.toFile())
+
+		then:
+		readEntryTimes(target) == [
+			["z.txt", existingTime],
+			[
+				"fabric.mod.json",
+				constantTime
+			],
+			["a.txt", existingTime],
+			[
+				"META-INF/jars/a-lib.jar",
+				constantTime
+			],
+			[
+				"META-INF/jars/b-lib.jar",
+				constantTime
+			]
+		]
+		new String(ZipUtils.unpack(target, "fabric.mod.json"), StandardCharsets.UTF_8) == '{"schemaVersion":1,"id":"mod","version":"1.0","jars":[{"file":"META-INF/jars/a-lib.jar"},{"file":"META-INF/jars/b-lib.jar"}]}'
+	}
+
 	def "throws when target jar is not a mod jar"() {
 		given:
 		def notAMod = makePlainJar("plain.jar")
@@ -219,6 +269,14 @@ class JarNesterTest extends Specification {
 		def path = dir.resolve(name)
 		ZipUtils.add(path, "some/resource.txt", "hello")
 		return path
+	}
+
+	private static List<List<Object>> readEntryTimes(Path jar) {
+		return new ZipFile(jar.toFile()).withCloseable { zip ->
+			Collections.list(zip.entries()).collect { entry ->
+				[entry.name, entry.timeLocal]
+			}
+		}
 	}
 
 	private static JsonObject readFmj(Path jar) {

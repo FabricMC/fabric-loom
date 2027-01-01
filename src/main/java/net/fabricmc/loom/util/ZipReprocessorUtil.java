@@ -24,7 +24,9 @@
 
 package net.fabricmc.loom.util;
 
+import java.io.BufferedOutputStream;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -33,10 +35,12 @@ import java.nio.file.StandardCopyOption;
 import java.util.Calendar;
 import java.util.Comparator;
 import java.util.GregorianCalendar;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
+import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 import org.gradle.api.tasks.bundling.ZipEntryCompression;
@@ -142,33 +146,25 @@ public class ZipReprocessorUtil {
 	 * @throws IllegalArgumentException if the zip file does not contain the specified entry
 	 */
 	public static void transformZipEntry(Path file, String path, ZipUtils.UnsafeUnaryOperator<byte[]> transformer) throws IOException {
-		final Path tempFile = file.resolveSibling(file.getFileName() + ".tmp");
+		final byte[] transformed;
 
-		try (var zipFile = new ZipFile(file.toFile());
-				var fileOutputStream = Files.newOutputStream(tempFile)) {
-			ZipEntry[] entries = zipFile.stream().toArray(ZipEntry[]::new);
-			boolean found = false;
+		try (var zipFile = new ZipFile(file.toFile())) {
+			ZipEntry entry = zipFile.getEntry(path);
 
-			try (var zipOutputStream = new ZipOutputStream(fileOutputStream)) {
-				for (ZipEntry entry : entries) {
-					if (entry.getName().equals(path)) {
-						found = true;
-						byte[] transformed = transformer.apply(zipFile.getInputStream(entry).readAllBytes());
-						var newEntry = new ZipEntry(path);
-						setConstantFileTime(newEntry);
-						copyZipEntry(zipOutputStream, newEntry, new ByteArrayInputStream(transformed));
-					} else {
-						copyZipEntry(zipOutputStream, entry, zipFile.getInputStream(entry));
-					}
-				}
-			}
-
-			if (!found) {
+			if (entry == null) {
 				throw new IllegalArgumentException("Zip file (%s) does not contain entry (%s)".formatted(file.getFileName().toString(), path));
 			}
+
+			transformed = transformer.apply(zipFile.getInputStream(entry).readAllBytes());
 		}
 
-		Files.move(tempFile, file, StandardCopyOption.REPLACE_EXISTING);
+		var changes = new ByteArrayOutputStream();
+
+		try (var zipOutputStream = new ZipOutputStream(changes)) {
+			writeZipEntry(zipOutputStream, path, new ByteArrayInputStream(transformed));
+		}
+
+		applyChanges(file, changes.toByteArray());
 	}
 
 	/**
@@ -186,30 +182,17 @@ public class ZipReprocessorUtil {
 	 * This method should only be used when a reproducible output is required, use {@link ZipUtils#add(Path, String, byte[])} normally.
 	 */
 	public static void appendZipEntry(Path file, String path, InputStream data) throws IOException {
-		final Path tempFile = file.resolveSibling(file.getFileName() + ".tmp");
-
-		try (var zipFile = new ZipFile(file.toFile());
-				var fileOutputStream = Files.newOutputStream(tempFile)) {
-			ZipEntry[] entries = zipFile.stream().toArray(ZipEntry[]::new);
-
-			try (var zipOutputStream = new ZipOutputStream(fileOutputStream)) {
-				// Copy existing entries
-				for (ZipEntry entry : entries) {
-					if (entry.getName().equals(path)) {
-						throw new IllegalArgumentException("Zip file (%s) already contains entry (%s)".formatted(file.getFileName().toString(), path));
-					}
-
-					copyZipEntry(zipOutputStream, entry, zipFile.getInputStream(entry));
-				}
-
-				// Append the new entry
-				var entry = new ZipEntry(path);
-				setConstantFileTime(entry);
-				copyZipEntry(zipOutputStream, entry, data);
-			}
+		try (var zipFile = new ZipFile(file.toFile())) {
+			requireNoEntry(zipFile, file, path);
 		}
 
-		Files.move(tempFile, file, StandardCopyOption.REPLACE_EXISTING);
+		var changes = new ByteArrayOutputStream();
+
+		try (var zipOutputStream = new ZipOutputStream(changes)) {
+			writeZipEntry(zipOutputStream, path, data);
+		}
+
+		applyChanges(file, changes.toByteArray());
 	}
 
 	/**
@@ -222,33 +205,74 @@ public class ZipReprocessorUtil {
 			return;
 		}
 
-		final Path tempFile = file.resolveSibling(file.getFileName() + ".tmp");
+		try (var zipFile = new ZipFile(file.toFile())) {
+			for (String path : paths.keySet()) {
+				requireNoEntry(zipFile, file, path);
+			}
+		}
 
-		try (var zipFile = new ZipFile(file.toFile());
-				var fileOutputStream = Files.newOutputStream(tempFile)) {
-			ZipEntry[] entries = zipFile.stream().toArray(ZipEntry[]::new);
+		var changes = new ByteArrayOutputStream();
 
-			try (var zipOutputStream = new ZipOutputStream(fileOutputStream)) {
-				for (ZipEntry entry : entries) {
-					if (paths.containsKey(entry.getName())) {
-						throw new IllegalArgumentException("Zip file (%s) already contains entry (%s)".formatted(file.getFileName().toString(), entry.getName()));
-					}
-
-					copyZipEntry(zipOutputStream, entry, zipFile.getInputStream(entry));
-				}
-
-				for (Map.Entry<String, Path> path : paths.entrySet()) {
-					var entry = new ZipEntry(path.getKey());
-					setConstantFileTime(entry);
-
-					try (var inputStream = Files.newInputStream(path.getValue())) {
-						copyZipEntry(zipOutputStream, entry, inputStream);
-					}
+		try (var zipOutputStream = new ZipOutputStream(changes)) {
+			for (Map.Entry<String, Path> path : paths.entrySet()) {
+				try (var inputStream = Files.newInputStream(path.getValue())) {
+					writeZipEntry(zipOutputStream, path.getKey(), inputStream);
 				}
 			}
 		}
 
+		applyChanges(file, changes.toByteArray());
+	}
+
+	private static void requireNoEntry(ZipFile zipFile, Path file, String path) {
+		if (zipFile.getEntry(path) != null) {
+			throw new IllegalArgumentException("Zip file (%s) already contains entry (%s)".formatted(file.getFileName().toString(), path));
+		}
+	}
+
+	private static void applyChanges(Path file, byte[] changes) throws IOException {
+		final Path tempFile = file.resolveSibling(file.getFileName() + ".tmp");
+
+		if (!RawZipCopier.copy(file, changes, tempFile)) {
+			recompressZip(file, changes, tempFile);
+		}
+
 		Files.move(tempFile, file, StandardCopyOption.REPLACE_EXISTING);
+	}
+
+	private static void recompressZip(Path file, byte[] changes, Path output) throws IOException {
+		Map<String, byte[]> changedEntries = new LinkedHashMap<>();
+
+		try (var zipInputStream = new ZipInputStream(new ByteArrayInputStream(changes))) {
+			ZipEntry entry;
+
+			while ((entry = zipInputStream.getNextEntry()) != null) {
+				changedEntries.put(entry.getName(), zipInputStream.readAllBytes());
+			}
+		}
+
+		try (var zipFile = new ZipFile(file.toFile());
+				var zipOutputStream = new ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(output)))) {
+			for (ZipEntry entry : zipFile.stream().toArray(ZipEntry[]::new)) {
+				byte[] changed = changedEntries.remove(entry.getName());
+
+				if (changed != null) {
+					writeZipEntry(zipOutputStream, entry.getName(), new ByteArrayInputStream(changed));
+				} else {
+					copyZipEntry(zipOutputStream, entry, zipFile.getInputStream(entry));
+				}
+			}
+
+			for (Map.Entry<String, byte[]> newEntry : changedEntries.entrySet()) {
+				writeZipEntry(zipOutputStream, newEntry.getKey(), new ByteArrayInputStream(newEntry.getValue()));
+			}
+		}
+	}
+
+	private static void writeZipEntry(ZipOutputStream zipOutputStream, String path, InputStream inputStream) throws IOException {
+		var entry = new ZipEntry(path);
+		setConstantFileTime(entry);
+		copyZipEntry(zipOutputStream, entry, inputStream);
 	}
 
 	private static void copyZipEntry(ZipOutputStream zipOutputStream, ZipEntry entry, InputStream inputStream) throws IOException {

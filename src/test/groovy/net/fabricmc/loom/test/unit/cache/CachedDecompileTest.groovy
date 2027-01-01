@@ -109,6 +109,25 @@ class CachedDecompileTest extends Specification {
 		sources(output) == sources(fullOutput)
 	}
 
+	def "decompiling in batches gives the same output"() {
+		given:
+		def input = createFixture("original")
+		def full = testPath.resolve("full.jar")
+		def batched = testPath.resolve("batched.jar")
+
+		when:
+		def fullLines = decompile(input, full, [], Integer.MAX_VALUE)
+		def batchedLines = decompile(input, batched, [], 1)
+
+		then:
+		sources(batched).keySet() == [
+			OUTER_CLASS + ".java",
+			UNRELATED_CLASS + ".java"
+		] as Set
+		sources(batched) == sources(full)
+		batchedLines == fullLines
+	}
+
 	private CachedJarProcessor newProcessor() {
 		def rules = new CachedFileStoreImpl.CacheRules(100, Duration.ofDays(1))
 		def store = new CachedFileStoreImpl<>(testPath.resolve("cache"), CachedData.SERIALIZER, rules)
@@ -168,7 +187,7 @@ class CachedDecompileTest extends Specification {
 		return output
 	}
 
-	private ClassLineNumbers decompile(Path input, Path output, List<Path> classPath = []) {
+	private ClassLineNumbers decompile(Path input, Path output, List<Path> classPath = [], int batchSize = 1000) {
 		def lineMap = testPath.resolve(output.fileName.toString() + ".linemap")
 		def context = Mock(LoomInternalDecompiler.Context) {
 			compiledJar() >> input
@@ -179,7 +198,7 @@ class CachedDecompileTest extends Specification {
 			options() >> [:]
 			logger() >> Stub(LoomInternalDecompiler.Logger)
 		}
-		new VineflowerDecompiler().decompile(context)
+		new VineflowerDecompiler(batchSize).decompile(context)
 		try (def reader = Files.newBufferedReader(lineMap)) {
 			return ClassLineNumbers.readMappings(reader)
 		}

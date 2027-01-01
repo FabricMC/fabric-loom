@@ -33,6 +33,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -214,7 +215,7 @@ public class UnpickService extends Service<UnpickService.Options> {
 
 			if (!fileName.endsWith(".class")) {
 				// Copy non-class files
-				Files.copy(input, output);
+				Files.write(output, Files.readAllBytes(input), StandardOpenOption.CREATE_NEW);
 				return;
 			}
 

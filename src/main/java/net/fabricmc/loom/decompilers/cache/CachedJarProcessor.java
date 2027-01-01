@@ -27,6 +27,7 @@ package net.fabricmc.loom.decompilers.cache;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -60,7 +61,8 @@ public record CachedJarProcessor(CachedFileStore<CachedData> fileStore, String b
 			try (FileSystemUtil.Delegate existingSourcesFs = FileSystemUtil.getJarFileSystem(existingSourcesJar, true)) {
 				for (ClassEntry entry : inputClasses) {
 					String outputFileName = entry.sourcesFileName();
-					String fullHash = baseHash + "/" + entry.hashSuperHierarchy(rawEntryHashes);
+					String entryHash = entry.hashSuperHierarchy(rawEntryHashes);
+					String fullHash = "%s/%s/%s".formatted(baseHash, entryHash.substring(0, 2), entryHash);
 					CachedData entryData = fileStore.getEntry(fullHash);
 
 					if (entryData == null) {
@@ -218,7 +220,7 @@ public record CachedJarProcessor(CachedFileStore<CachedData> fileStore, String b
 
 					LOGGER.debug("Copying existing entry to output: {}", existingPath);
 					createParentDirectories(outputPath);
-					Files.copy(existingPath, outputPath);
+					Files.write(outputPath, Files.readAllBytes(existingPath), StandardOpenOption.CREATE_NEW);
 				}
 			}
 

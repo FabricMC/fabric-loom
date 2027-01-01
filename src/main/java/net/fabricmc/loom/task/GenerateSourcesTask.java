@@ -103,7 +103,7 @@ import net.fabricmc.mappingio.tree.MemoryMappingTree;
 
 @DisableCachingByDefault
 public abstract class GenerateSourcesTask extends AbstractLoomTask {
-	private static final String CACHE_VERSION = "v1";
+	private static final String CACHE_VERSION = "v2";
 	private final DecompilerOptions decompilerOptions;
 
 	/**

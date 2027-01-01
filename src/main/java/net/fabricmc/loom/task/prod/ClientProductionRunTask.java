@@ -239,6 +239,11 @@ public abstract non-sealed class ClientProductionRunTask extends AbstractProduct
 	protected void configureJvmArgs(ExecSpec exec) {
 		super.configureJvmArgs(exec);
 
+		// Match the client run configuration default required since 26.3-snapshot-10.
+		if (exec.getArgs().stream().noneMatch(arg -> arg.startsWith("-XX:StackShadowPages="))) {
+			exec.args("-XX:StackShadowPages=32");
+		}
+
 		if (Platform.CURRENT.getOperatingSystem().isMacOS()) {
 			exec.args("-XstartOnFirstThread");
 		}

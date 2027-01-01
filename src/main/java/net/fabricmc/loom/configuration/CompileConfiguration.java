@@ -118,10 +118,7 @@ public abstract class CompileConfiguration implements Runnable {
 			}
 
 			try {
-				final var event = new LoomJfrEvents.ProvideMinecraft();
-				event.begin();
-
-				try {
+				try (var _ = LoomJfrEvents.start(new LoomJfrEvents.ProvideMinecraft(), event -> event.project = getProject().getPath())) {
 					final MinecraftMetadataProvider metadataProvider = MinecraftMetadataProvider.create(configContext);
 					extension.setMetadataProvider(metadataProvider);
 					final MinecraftProvider minecraftProvider;
@@ -157,13 +154,6 @@ public abstract class CompileConfiguration implements Runnable {
 					createProcessedNamedMinecraftProvider(configContext, minecraftJarProcessorManager);
 
 					provideMappedMinecraft(configContext, cacheLock);
-				} finally {
-					event.end();
-
-					if (event.shouldCommit()) {
-						event.project = getProject().getPath();
-						event.commit();
-					}
 				}
 
 				var dependencyManager = new LoomDependencyManager(getProject(), serviceFactory, extension);

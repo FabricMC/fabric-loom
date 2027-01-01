@@ -70,21 +70,15 @@ public class ManifestModificationAction implements Action<Task>, Serializable {
 	public void execute(Task t) {
 		final Jar jarTask = (Jar) t;
 		final File jarFile = jarTask.getArchiveFile().get().getAsFile();
-		final var event = new LoomJfrEvents.ModifyManifest();
-		event.begin();
+		final var scope = LoomJfrEvents.start(new LoomJfrEvents.ModifyManifest(), event -> {
+			event.task = jarTask.getPath();
+			event.jar = jarFile.getName();
+		});
 
-		try {
+		try (scope) {
 			modifyManifest(jarFile);
 		} catch (IOException e) {
 			throw new UncheckedIOException("Failed to modify jar manifest for " + jarFile.getName(), e);
-		} finally {
-			event.end();
-
-			if (event.shouldCommit()) {
-				event.task = jarTask.getPath();
-				event.jar = jarFile.getName();
-				event.commit();
-			}
 		}
 	}
 

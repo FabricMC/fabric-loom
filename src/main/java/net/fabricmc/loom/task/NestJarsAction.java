@@ -96,19 +96,13 @@ public abstract class NestJarsAction implements Action<Task>, Serializable {
 
 			// Nest all collected jars
 			if (!jars.isEmpty()) {
-				final var event = new LoomJfrEvents.NestJars();
-				event.begin();
+				final var scope = LoomJfrEvents.start(new LoomJfrEvents.NestJars(), event -> {
+					event.task = getParameters().getTaskPath().get();
+					event.jar = jarFile.getName();
+				});
 
-				try {
+				try (scope) {
 					JarNester.nestJars(jars, jarFile);
-				} finally {
-					event.end();
-
-					if (event.shouldCommit()) {
-						event.task = getParameters().getTaskPath().get();
-						event.jar = jarFile.getName();
-						event.commit();
-					}
 				}
 
 				LOGGER.info("Nested {} jar(s) into {}", jars.size(), jarFile.getName());

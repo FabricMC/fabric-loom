@@ -24,6 +24,8 @@
 
 package net.fabricmc.loom.util;
 
+import java.util.function.Consumer;
+
 import jdk.jfr.Category;
 import jdk.jfr.Event;
 import jdk.jfr.Label;
@@ -33,6 +35,25 @@ import org.jspecify.annotations.Nullable;
 
 public final class LoomJfrEvents {
 	private LoomJfrEvents() {
+	}
+
+	public static <E extends Event> Scope start(E event, Consumer<E> populate) {
+		event.begin();
+
+		return () -> {
+			event.end();
+
+			if (event.shouldCommit()) {
+				populate.accept(event);
+				event.commit();
+			}
+		};
+	}
+
+	@FunctionalInterface
+	public interface Scope extends AutoCloseable {
+		@Override
+		void close();
 	}
 
 	@Name("net.fabricmc.loom.ProvideMinecraft")

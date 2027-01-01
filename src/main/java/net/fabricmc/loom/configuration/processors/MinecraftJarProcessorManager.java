@@ -43,6 +43,7 @@ import org.slf4j.LoggerFactory;
 import net.fabricmc.loom.LoomGradleExtension;
 import net.fabricmc.loom.api.processor.MappingProcessorContext;
 import net.fabricmc.loom.api.processor.MinecraftJarProcessor;
+import net.fabricmc.loom.api.processor.ProcessorContext;
 import net.fabricmc.loom.api.processor.SpecContext;
 import net.fabricmc.loom.configuration.processors.speccontext.DeobfSpecContext;
 import net.fabricmc.loom.configuration.processors.speccontext.RemappedSpecContext;
@@ -53,9 +54,11 @@ import net.fabricmc.mappingio.tree.MemoryMappingTree;
 public final class MinecraftJarProcessorManager {
 	private static final Logger LOGGER = LoggerFactory.getLogger(MinecraftJarProcessorManager.class);
 
+	private final String projectPath;
 	private final List<ProcessorEntry<?>> jarProcessors;
 
-	private MinecraftJarProcessorManager(List<ProcessorEntry<?>> jarProcessors) {
+	private MinecraftJarProcessorManager(String projectPath, List<ProcessorEntry<?>> jarProcessors) {
+		this.projectPath = projectPath;
 		this.jarProcessors = Collections.unmodifiableList(jarProcessors);
 	}
 
@@ -69,29 +72,20 @@ public final class MinecraftJarProcessorManager {
 		}
 
 		SpecContext specContext;
-		final var event = new LoomJfrEvents.ScanModDependencies();
-		event.begin();
 
-		try {
+		try (var _ = LoomJfrEvents.start(new LoomJfrEvents.ScanModDependencies(), event -> event.project = project.getPath())) {
 			if (extension.disableObfuscation()) {
 				specContext = DeobfSpecContext.create(project);
 			} else {
 				specContext = RemappedSpecContext.create(project);
 			}
-		} finally {
-			event.end();
-
-			if (event.shouldCommit()) {
-				event.project = project.getPath();
-				event.commit();
-			}
 		}
 
-		return MinecraftJarProcessorManager.create(processors, specContext);
+		return MinecraftJarProcessorManager.create(project.getPath(), processors, specContext);
 	}
 
 	@Nullable
-	public static MinecraftJarProcessorManager create(List<MinecraftJarProcessor<?>> processors, SpecContext context) {
+	public static MinecraftJarProcessorManager create(String projectPath, List<MinecraftJarProcessor<?>> processors, SpecContext context) {
 		List<ProcessorEntry<?>> entries = new ArrayList<>();
 
 		for (MinecraftJarProcessor<?> processor : processors) {
@@ -109,7 +103,7 @@ public final class MinecraftJarProcessorManager {
 			return null;
 		}
 
-		return new MinecraftJarProcessorManager(entries);
+		return new MinecraftJarProcessorManager(projectPath, entries);
 	}
 
 	private String getCacheValue() {
@@ -151,10 +145,10 @@ public final class MinecraftJarProcessorManager {
 		return false;
 	}
 
-	public void processJar(Path jar, ProcessorContextImpl context) throws IOException {
+	public void processJar(Path jar, ProcessorContext context) throws IOException {
 		for (ProcessorEntry<?> entry : jarProcessors) {
 			try {
-				entry.processJar(jar, context);
+				entry.processJar(projectPath, jar, context);
 			} catch (IOException e) {
 				try {
 					Files.delete(jar);
@@ -185,21 +179,15 @@ public final class MinecraftJarProcessorManager {
 			this((S) Objects.requireNonNull(spec), (MinecraftJarProcessor<S>) processor, (MinecraftJarProcessor.MappingsProcessor<S>) processor.processMappings());
 		}
 
-		private void processJar(Path jar, ProcessorContextImpl context) throws IOException {
-			final var event = new LoomJfrEvents.ProcessMinecraftJar();
-			event.begin();
+		private void processJar(String projectPath, Path jar, ProcessorContext context) throws IOException {
+			final var scope = LoomJfrEvents.start(new LoomJfrEvents.ProcessMinecraftJar(), event -> {
+				event.project = projectPath;
+				event.processor = name();
+				event.jar = jar.getFileName().toString();
+			});
 
-			try {
+			try (scope) {
 				processor().processJar(jar, spec, context);
-			} finally {
-				event.end();
-
-				if (event.shouldCommit()) {
-					event.project = context.configContext().project().getPath();
-					event.processor = name();
-					event.jar = jar.getFileName().toString();
-					event.commit();
-				}
 			}
 		}
 

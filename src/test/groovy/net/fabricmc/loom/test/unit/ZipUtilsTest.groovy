@@ -27,10 +27,6 @@ package net.fabricmc.loom.test.unit
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.time.ZoneId
-import java.util.zip.Deflater
-import java.util.zip.ZipEntry
-import java.util.zip.ZipFile
-import java.util.zip.ZipOutputStream
 
 import com.google.gson.JsonObject
 import org.gradle.api.tasks.bundling.ZipEntryCompression
@@ -194,63 +190,6 @@ class ZipUtilsTest extends Specification {
 		"Australia/Sydney" | _
 		"Etc/GMT-6" | _
 		"Etc/GMT+9" | _
-	}
-
-	def "transform zip entry copies the other entries without recompressing them"() {
-		given:
-		def zip = Files.createTempFile("loom-zip-test", ".zip")
-		def content = ("hello world " * 100).bytes
-		new ZipOutputStream(Files.newOutputStream(zip)).withCloseable { output ->
-			output.setLevel(Deflater.NO_COMPRESSION)
-			["a.txt", "b.txt", "c.txt"].each { name ->
-				output.putNextEntry(new ZipEntry(name))
-				output.write(content)
-				output.closeEntry()
-			}
-		}
-		def original = new ZipFile(zip.toFile()).withCloseable { file ->
-			Collections.list(file.entries())
-		}
-
-		when:
-		ZipReprocessorUtil.transformZipEntry(zip, "b.txt") { bytes ->
-			"changed".bytes
-		}
-		def entries = new ZipFile(zip.toFile()).withCloseable { file ->
-			Collections.list(file.entries())
-		}
-
-		then:
-		ZipUtils.unpack(zip, "a.txt") == content
-		ZipUtils.unpack(zip, "b.txt") == "changed".bytes
-		ZipUtils.unpack(zip, "c.txt") == content
-		entries*.name == ["a.txt", "b.txt", "c.txt"]
-		entries[0].compressedSize == original[0].compressedSize
-		entries[2].compressedSize == original[2].compressedSize
-	}
-
-	def "transform zip entry in a zip64 file"() {
-		given:
-		def zip = Files.createTempFile("loom-zip-test", ".zip")
-		def count = 0x10000
-		new ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(zip))).withCloseable { output ->
-			count.times { index ->
-				output.putNextEntry(new ZipEntry(index + ".txt"))
-				output.closeEntry()
-			}
-		}
-
-		when:
-		ZipReprocessorUtil.transformZipEntry(zip, "5.txt") { bytes ->
-			"changed".bytes
-		}
-		def size = new ZipFile(zip.toFile()).withCloseable { file ->
-			file.size()
-		}
-
-		then:
-		ZipUtils.unpack(zip, "5.txt") == "changed".bytes
-		size == count
 	}
 
 	def "transform json"() {

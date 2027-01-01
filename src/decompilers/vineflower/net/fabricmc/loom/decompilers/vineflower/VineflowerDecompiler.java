@@ -85,8 +85,12 @@ public final class VineflowerDecompiler implements LoomInternalDecompiler {
 		try (var jar = new JarFile(context.compiledJar().toFile())) {
 			JarBatchSource.split(jar, archiveName, batchSize).forEach(ff::addSource);
 			saver.createArchive("", archiveName, jar.getManifest());
-			ff.decompileContext();
-			saver.closeArchive("", archiveName);
+
+			try {
+				ff.decompileContext();
+			} finally {
+				saver.closeArchive("", archiveName);
+			}
 		} catch (IOException e) {
 			throw new UncheckedIOException("Failed to decompile " + archiveName, e);
 		} finally {
